@@ -1,16 +1,16 @@
 """
-SPIDEY — Core Agent (Phase 2 — with persistent memory)
+SPIDEY — Core Agent (Groq via httpx — Python 3.14 compatible)
 """
 
 import uuid
 import asyncio
 import re
+import json
 from datetime import datetime
 from collections import deque
 from typing import AsyncGenerator
 
-from google import genai
-from google.genai import types
+import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -19,27 +19,27 @@ from core.config import settings
 from core.voice import speak
 from core.memory import (
     save_conversation, build_memory_context,
-    save_fact, recall_facts, get_all_facts,
-    set_profile, get_profile, get_full_profile,
-    get_stats
+    save_fact, get_all_facts,
+    set_profile, get_full_profile, get_stats
 )
 
 agent_router = APIRouter()
-client = genai.Client(api_key=settings.GEMINI_API_KEY)
 
-conversation_history: list[dict] = []
-MAX_HISTORY = 20  # shorter since we have persistent memory now
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+conversation_history = []
+MAX_HISTORY = 16
 
 class Task:
-    def __init__(self, task_id: str, description: str):
+    def __init__(self, task_id, description):
         self.id = task_id
         self.description = description
         self.status = "queued"
         self.created_at = datetime.now().isoformat()
-        self.result: str | None = None
+        self.result = None
 
-task_queue: deque[Task] = deque()
-completed_tasks: list[Task] = []
+task_queue = deque()
+completed_tasks = []
 
 class ChatRequest(BaseModel):
     message: str
@@ -72,45 +72,36 @@ class StatusResponse(BaseModel):
 
 _start_time = datetime.now()
 
-def _detect_and_store_facts(user_msg: str, ai_reply: str):
-    """Auto-detect facts to remember from conversation."""
-    remember_patterns = [
-        r"remember that (.+)",
-        r"note that (.+)",
-        r"don't forget (.+)",
-        r"keep in mind (.+)",
-        r"my name is (.+)",
-        r"i prefer (.+)",
-        r"i like (.+)",
-        r"i hate (.+)",
-        r"i always (.+)",
-        r"i usually (.+)",
+def _detect_facts(user_msg):
+    patterns = [
+        r"remember that (.+)", r"note that (.+)",
+        r"my name is (.+)", r"i prefer (.+)",
+        r"i like (.+)", r"i hate (.+)",
         r"i work (?:at|on|with) (.+)",
     ]
-    msg_lower = user_msg.lower()
-    for pattern in remember_patterns:
-        match = re.search(pattern, msg_lower)
+    for pattern in patterns:
+        match = re.search(pattern, user_msg.lower())
         if match:
             fact = match.group(1).strip().rstrip(".")
-            category = "preference" if any(w in pattern for w in ["prefer", "like", "hate"]) else \
+            category = "preference" if any(w in pattern for w in ["prefer","like","hate"]) else \
                        "identity" if "name" in pattern else "general"
             save_fact(fact, category)
             break
 
-def _build_contents() -> list:
-    contents = []
-    for msg in conversation_history:
-        role = "user" if msg["role"] == "user" else "model"
-        contents.append(types.Content(role=role, parts=[types.Part(text=msg["content"])]))
-    return contents
-
-def _build_system_prompt(user_message: str) -> str:
-    """Build system prompt with injected memory context."""
+def _build_messages(user_message):
     memory_ctx = build_memory_context(user_message)
-    prompt = settings.SYSTEM_PROMPT
+    system = settings.SYSTEM_PROMPT
     if memory_ctx:
-        prompt += f"\n\n--- MEMORY CONTEXT (use this to personalize responses) ---\n{memory_ctx}\n---"
-    return prompt
+        system += f"\n\n--- MEMORY ---\n{memory_ctx[:800]}\n---"
+    msgs = [{"role": "system", "content": system}]
+    msgs += conversation_history[-MAX_HISTORY:]
+    return msgs
+
+def _headers():
+    return {
+        "Authorization": f"Bearer {settings.GROQ_API_KEY}",
+        "Content-Type": "application/json"
+    }
 
 @agent_router.get("/status", response_model=StatusResponse)
 async def get_status():
@@ -118,75 +109,70 @@ async def get_status():
     hours, rem = divmod(int(uptime.total_seconds()), 3600)
     mins = rem // 60
     return StatusResponse(
-        status="online",
-        agent=settings.AGENT_NAME,
-        owner=settings.OWNER_NAME,
-        queue_depth=len(task_queue),
+        status="online", agent=settings.AGENT_NAME,
+        owner=settings.OWNER_NAME, queue_depth=len(task_queue),
         history_turns=len(conversation_history),
-        uptime=f"{hours:02d}:{mins:02d}h",
-        memory=get_stats()
+        uptime=f"{hours:02d}:{mins:02d}h", memory=get_stats()
     )
 
 @agent_router.post("/chat")
 async def chat(req: ChatRequest):
-    if not settings.GEMINI_API_KEY:
-        raise HTTPException(status_code=500, detail="GEMINI_API_KEY not set in .env")
-
+    if not settings.GROQ_API_KEY:
+        raise HTTPException(status_code=500, detail="GROQ_API_KEY not set in .env")
     conversation_history.append({"role": "user", "content": req.message})
-    if len(conversation_history) > MAX_HISTORY:
-        conversation_history.pop(0)
-
     if req.stream:
-        return StreamingResponse(
-            _stream_response(req.message),
-            media_type="text/event-stream"
-        )
-
-    system = _build_system_prompt(req.message)
-    response = client.models.generate_content(
-        model=settings.MODEL,
-        contents=_build_contents(),
-        config=types.GenerateContentConfig(
-            system_instruction=system,
-            max_output_tokens=settings.MAX_TOKENS,
-        )
-    )
-    reply = response.text
+        return StreamingResponse(_stream_response(req.message), media_type="text/event-stream")
+    msgs = _build_messages(req.message)
+    async with httpx.AsyncClient(timeout=30) as client:
+        resp = await client.post(GROQ_URL, headers=_headers(), json={
+            "model": settings.MODEL,
+            "messages": msgs,
+            "max_tokens": settings.MAX_TOKENS
+        })
+    data = resp.json()
+    if "error" in data:
+        raise HTTPException(status_code=429, detail=data["error"]["message"])
+    reply = data["choices"][0]["message"]["content"]
     conversation_history.append({"role": "assistant", "content": reply})
     save_conversation(req.message, reply)
-    _detect_and_store_facts(req.message, reply)
+    _detect_facts(req.message)
     speak(reply)
     return ChatResponse(id=str(uuid.uuid4()), response=reply, timestamp=datetime.now().isoformat())
 
-async def _stream_response(user_message: str) -> AsyncGenerator[str, None]:
-    full_response = []
+async def _stream_response(user_message) -> AsyncGenerator[str, None]:
+    full = []
     try:
-        system = _build_system_prompt(user_message)
-        response = client.models.generate_content_stream(
-            model=settings.MODEL,
-            contents=_build_contents(),
-            config=types.GenerateContentConfig(
-                system_instruction=system,
-                max_output_tokens=settings.MAX_TOKENS,
-            )
-        )
-        for chunk in response:
-            if chunk.text:
-                full_response.append(chunk.text)
-                yield f"data: {chunk.text}\n\n"
-                await asyncio.sleep(0)
-
-        reply = "".join(full_response)
+        msgs = _build_messages(user_message)
+        async with httpx.AsyncClient(timeout=60) as client:
+            async with client.stream("POST", GROQ_URL, headers=_headers(), json={
+                "model": settings.MODEL,
+                "messages": msgs,
+                "max_tokens": settings.MAX_TOKENS,
+                "stream": True
+            }) as resp:
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data: "):
+                        continue
+                    chunk = line[6:]
+                    if chunk == "[DONE]":
+                        break
+                    try:
+                        data = json.loads(chunk)
+                        text = data["choices"][0]["delta"].get("content", "")
+                        if text:
+                            full.append(text)
+                            yield f"data: {text}\n\n"
+                            await asyncio.sleep(0)
+                    except Exception:
+                        continue
+        reply = "".join(full)
         conversation_history.append({"role": "assistant", "content": reply})
         save_conversation(user_message, reply)
-        _detect_and_store_facts(user_message, reply)
+        _detect_facts(user_message)
         speak(reply)
         yield "data: [DONE]\n\n"
-
     except Exception as e:
         yield f"data: [ERROR] {str(e)}\n\n"
-
-# ── Memory endpoints ───────────────────────────────────────────────────────────
 
 @agent_router.post("/memory/fact")
 async def add_fact(req: FactRequest):
@@ -210,24 +196,39 @@ async def get_profile_data():
 async def memory_stats():
     return get_stats()
 
-# ── Task endpoints ─────────────────────────────────────────────────────────────
+@agent_router.post("/voice/mute")
+async def mute_voice():
+    import core.voice as v
+    v.VOICE_MUTED = True
+    return {"status": "muted"}
+
+@agent_router.post("/voice/unmute")
+async def unmute_voice():
+    import core.voice as v
+    v.VOICE_MUTED = False
+    return {"status": "unmuted"}
 
 @agent_router.post("/task")
 async def create_task(req: TaskRequest):
-    task = Task(task_id=str(uuid.uuid4())[:8], description=req.description)
+    task = Task(str(uuid.uuid4())[:8], req.description)
     task_queue.append(task)
     asyncio.create_task(_run_task(task))
     return {"id": task.id, "status": "queued", "description": req.description}
 
-async def _run_task(task: Task):
+async def _run_task(task):
     task.status = "running"
     try:
-        response = client.models.generate_content(
-            model=settings.MODEL,
-            contents=[types.Content(role="user", parts=[types.Part(text=f"[BACKGROUND TASK] {task.description}")])],
-            config=types.GenerateContentConfig(system_instruction=settings.SYSTEM_PROMPT)
-        )
-        task.result = response.text
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.post(GROQ_URL, headers=_headers(), json={
+                "model": settings.MODEL,
+                "messages": [
+                    {"role": "system", "content": settings.SYSTEM_PROMPT},
+                    {"role": "user", "content": f"[BACKGROUND TASK] {task.description}"}
+                ],
+                "max_tokens": settings.MAX_TOKENS
+            })
+        data = resp.json()
+        task.result = data["choices"][0]["message"]["content"]
         task.status = "done"
     except Exception as e:
         task.result = str(e)

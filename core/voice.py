@@ -129,7 +129,11 @@ def _speak_espeak(text: str):
     except FileNotFoundError:
         pass
 
+VOICE_MUTED = False
+
 def speak(text: str):
+    if VOICE_MUTED:
+        return
     clean = _clean(text)
     if not clean:
         return

@@ -281,7 +281,7 @@ async function sendMessage(override) {
       for (const line of lines) {
         if (line.startsWith('data: ')) {
           const text = line.slice(6);
-          if (text==='[DONE]') { speak(full); break; }
+          if (text==='[DONE]') { break; }
           if (text.startsWith('[ERROR]')) { bubble.textContent=text; break; }
           full += text;
           bubble.textContent = full;
@@ -411,58 +411,13 @@ document.getElementById('cmd-input').focus();
 updateStatus();
 setInterval(updateStatus, 10000);
 
-// ── VOICE SYSTEM ───────────────────────────────────────────────────────────────
+// ── VOICE SYSTEM — server-side only (ElevenLabs via Python) ───────────────────
+// Browser does NOT speak — server handles all audio via ElevenLabs/Piper/espeak
+// Voice toggle mutes/unmutes the server
+
 let voiceEnabled = true;
-let speaking = false;
-let voices = [];
-let spideyVoice = null;
-let recognition = null;
-let micActive = false;
 
-// Load available voices and pick the best one for Spidey
-function loadVoices() {
-  voices = window.speechSynthesis.getVoices();
-  // Priority: deep male English voice
-  const preferred = ['Google UK English Male', 'Microsoft David', 'Alex', 'Daniel', 'Google US English'];
-  for (const name of preferred) {
-    const v = voices.find(v => v.name.includes(name));
-    if (v) { spideyVoice = v; break; }
-  }
-  // Fallback: any English male
-  if (!spideyVoice) {
-    spideyVoice = voices.find(v => v.lang.startsWith('en') && v.name.toLowerCase().includes('male'))
-      || voices.find(v => v.lang.startsWith('en'))
-      || voices[0];
-  }
-}
-
-window.speechSynthesis.onvoiceschanged = loadVoices;
-loadVoices();
-
-function speak(text) {
-  if (!voiceEnabled || !text) return;
-  // Cancel any ongoing speech
-  window.speechSynthesis.cancel();
-  // Clean text — remove markdown symbols
-  const clean = text
-    .replace(/\*\*/g, '').replace(/\*/g, '')
-    .replace(/#+\s/g, '').replace(/`/g, '')
-    .replace(/\[.*?\]/g, '').replace(/\(.*?\)/g, '')
-    .replace(/---/g, '').replace(/\n+/g, '. ')
-    .trim();
-  if (!clean) return;
-  const utt = new SpeechSynthesisUtterance(clean);
-  utt.voice = spideyVoice;
-  utt.rate = 0.92;   // slightly slower = more tactical
-  utt.pitch = 0.85;  // slightly deeper
-  utt.volume = 1.0;
-  utt.onstart = () => speaking = true;
-  utt.onend = () => speaking = false;
-  utt.onerror = () => speaking = false;
-  window.speechSynthesis.speak(utt);
-}
-
-function toggleVoice() {
+async function toggleVoice() {
   voiceEnabled = !voiceEnabled;
   const btn = document.getElementById('voice-toggle');
   if (voiceEnabled) {
@@ -470,61 +425,51 @@ function toggleVoice() {
     btn.style.color = 'var(--red2)';
     btn.style.borderColor = 'var(--red)';
     btn.style.background = 'rgba(192,57,43,.2)';
-    speak('Voice systems online.');
+    await fetch(`${API}/voice/unmute`, {method:'POST'});
   } else {
-    window.speechSynthesis.cancel();
     btn.textContent = '🔇 VOICE OFF';
     btn.style.color = 'var(--mute)';
     btn.style.borderColor = 'var(--dim)';
     btn.style.background = 'var(--bg3)';
+    await fetch(`${API}/voice/mute`, {method:'POST'});
   }
 }
 
-// ── MIC INPUT (Speech to Text) ─────────────────────────────────────────────────
+// ── MIC INPUT — Web Speech API for input only (not output) ────────────────────
+let recognition = null;
+let micActive = false;
+
 function toggleMic() {
   if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
-    addSys('speech recognition not supported in this browser. use Chrome.');
+    addSys('mic not supported in this browser. try chromium.');
     return;
   }
-  if (micActive) {
-    recognition && recognition.stop();
-    return;
-  }
+  if (micActive) { recognition && recognition.stop(); return; }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
   recognition.lang = 'en-US';
   recognition.interimResults = false;
-  recognition.maxAlternatives = 1;
-
   const micBtn = document.getElementById('mic-btn');
   micBtn.textContent = '🔴';
   micBtn.style.color = 'var(--red2)';
-  micBtn.style.borderColor = 'var(--red)';
   micActive = true;
-
   recognition.onresult = (e) => {
-    const transcript = e.results[0][0].transcript;
-    document.getElementById('cmd-input').value = transcript;
+    document.getElementById('cmd-input').value = e.results[0][0].transcript;
     sendMessage();
   };
   recognition.onend = () => {
     micActive = false;
     micBtn.textContent = '🎤';
     micBtn.style.color = 'var(--mute)';
-    micBtn.style.borderColor = 'var(--dim)';
   };
   recognition.onerror = (e) => {
     addSys(`mic error: ${e.error}`);
     micActive = false;
     micBtn.textContent = '🎤';
     micBtn.style.color = 'var(--mute)';
-    micBtn.style.borderColor = 'var(--dim)';
   };
   recognition.start();
 }
-
-// Speak on boot
-setTimeout(() => speak('Spidey online. Memory loaded. Ready for your command, boss.'), 1000);
 </script>
 </body>
 </html>
