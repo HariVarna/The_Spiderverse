@@ -1,0 +1,1 @@
+# SPIDEY core package
