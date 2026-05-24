@@ -34,4 +34,6 @@ async def health():
     return {"status": "online", "agent": "SPIDEY", "version": "0.1.0"}
 
 if __name__ == "__main__":
+    from core.voice import speak
+    speak("Spidey online. All systems ready.")
     uvicorn.run("main:app", host="0.0.0.0", port=8747, reload=True)

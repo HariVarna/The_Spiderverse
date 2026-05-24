@@ -16,6 +16,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from core.config import settings
+from core.voice import speak
 from core.memory import (
     save_conversation, build_memory_context,
     save_fact, recall_facts, get_all_facts,
@@ -154,6 +155,7 @@ async def chat(req: ChatRequest):
     conversation_history.append({"role": "assistant", "content": reply})
     save_conversation(req.message, reply)
     _detect_and_store_facts(req.message, reply)
+    speak(reply)
     return ChatResponse(id=str(uuid.uuid4()), response=reply, timestamp=datetime.now().isoformat())
 
 async def _stream_response(user_message: str) -> AsyncGenerator[str, None]:
@@ -178,6 +180,7 @@ async def _stream_response(user_message: str) -> AsyncGenerator[str, None]:
         conversation_history.append({"role": "assistant", "content": reply})
         save_conversation(user_message, reply)
         _detect_and_store_facts(user_message, reply)
+        speak(reply)
         yield "data: [DONE]\n\n"
 
     except Exception as e:
