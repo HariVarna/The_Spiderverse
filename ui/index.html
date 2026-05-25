@@ -5,250 +5,260 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>SPIDEY</title>
 <style>
-  *{box-sizing:border-box;margin:0;padding:0}
-  :root{--bg:#080808;--bg2:#0f0f0f;--bg3:#141414;--bg4:#1a1a1a;--red:#c0392b;--red2:#e74c3c;--red3:#922b21;--green:#2ecc71;--green2:#27ae60;--txt:#e0e0e0;--mute:#555;--mute2:#333;--mono:'Courier New',Courier,monospace}
-  html,body{height:100%;background:var(--bg);color:var(--txt);font-family:var(--mono);font-size:13px;overflow:hidden}
-  .layout{display:grid;grid-template-rows:auto 1fr auto;grid-template-columns:220px 1fr;height:100vh}
-  .topbar{grid-column:1/-1;background:var(--bg2);border-bottom:1px solid var(--mute2);padding:0 20px;display:flex;align-items:center;gap:16px;height:42px}
-  .sidebar{background:var(--bg2);border-right:1px solid var(--mute2);display:flex;flex-direction:column;overflow-y:auto}
-  .main{display:flex;flex-direction:column;overflow:hidden}
-  .statusbar{grid-column:1/-1;background:var(--bg2);border-top:1px solid var(--mute2);padding:0 16px;height:28px;display:flex;align-items:center;gap:20px;font-size:10px;color:var(--mute)}
-  .tb-dot{width:9px;height:9px;border-radius:50%}
-  .tb-dot.r{background:var(--red)}.tb-dot.y{background:#555}.tb-dot.g{background:var(--green)}
-  .tb-title{font-size:12px;letter-spacing:3px;color:var(--txt);margin-left:6px}
-  .tb-sub{font-size:10px;color:var(--mute);letter-spacing:2px}
-  .tb-status{margin-left:auto;font-size:10px;display:flex;align-items:center;gap:6px}
-  .online-dot{width:7px;height:7px;border-radius:50%;background:var(--green)}
-  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
-  .online-dot{animation:pulse 2s ease-in-out infinite}
-  .sb-section{padding:10px 0}
-  .sb-label{font-size:9px;letter-spacing:3px;color:var(--mute);padding:0 14px 6px}
-  .sb-item{padding:7px 14px;cursor:pointer;font-size:11px;color:var(--mute);display:flex;align-items:center;gap:8px;transition:background .1s,color .1s;border-left:2px solid transparent}
-  .sb-item:hover{background:var(--bg3);color:var(--txt)}
-  .sb-item.active{color:var(--red2);border-left-color:var(--red2);background:var(--bg3)}
-  .sb-item .si-key{font-size:9px;color:var(--mute2);margin-left:auto}
-  .sb-divider{height:1px;background:var(--mute2);margin:4px 14px}
-  .chat-wrap{flex:1;overflow-y:auto;padding:16px 20px;display:flex;flex-direction:column;gap:10px}
-  .chat-wrap::-webkit-scrollbar{width:4px}
-  .chat-wrap::-webkit-scrollbar-thumb{background:var(--mute2)}
-  .msg{display:flex;flex-direction:column;gap:3px}
-  .msg-header{font-size:10px;letter-spacing:1px;display:flex;align-items:center;gap:8px}
-  .msg-header .who{color:var(--mute)}
-  .msg-header .who.arc{color:var(--red2)}.msg-header .who.usr{color:var(--green)}
-  .msg-header .ts{color:var(--mute2);font-size:9px}
-  .msg-body{font-size:12px;color:var(--txt);line-height:1.7;padding-left:2px}
-  .msg-body.arc{border-left:2px solid var(--red3);padding-left:10px;color:#ccc}
-  .msg-body.usr{border-left:2px solid var(--green2);padding-left:10px;color:#aaa}
-  .msg-body.sys{color:var(--mute);font-size:11px;font-style:italic}
-  .typing{display:none;align-items:center;gap:4px;padding-left:12px}
-  .typing.show{display:flex}
-  .typing span{width:5px;height:5px;border-radius:50%;background:var(--red);opacity:.3}
-  @keyframes blink2{0%,100%{opacity:.3}50%{opacity:1}}
-  .typing span:nth-child(1){animation:blink2 1.2s .0s infinite}
-  .typing span:nth-child(2){animation:blink2 1.2s .2s infinite}
-  .typing span:nth-child(3){animation:blink2 1.2s .4s infinite}
-  .input-zone{background:var(--bg2);border-top:1px solid var(--mute2);padding:12px 20px;display:flex;gap:8px;align-items:center}
-  .prompt-sym{color:var(--red);font-size:14px;flex-shrink:0}
-  .cmd-input{flex:1;background:transparent;border:none;outline:none;color:var(--txt);font-family:var(--mono);font-size:13px;caret-color:var(--red)}
-  .cmd-input::placeholder{color:var(--mute2)}
-  .exec-btn{background:var(--red);border:none;padding:7px 16px;color:#fff;font-family:var(--mono);font-size:11px;letter-spacing:2px;cursor:pointer;border-radius:2px;transition:background .1s}
-  .exec-btn:hover{background:var(--red2)}.exec-btn:active{transform:scale(.97)}
-  .panel{display:none;flex-direction:column;flex:1;overflow:hidden}
-  .panel.active{display:flex}
-  .panel-body{flex:1;overflow-y:auto;padding:16px 20px}
-  .panel-header{padding:12px 20px;border-bottom:1px solid var(--mute2);display:flex;align-items:center;gap:12px}
-  .panel-title{font-size:10px;letter-spacing:3px;color:var(--mute)}
-  .mod-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--mute2)}
-  .mod-cell{background:var(--bg3);padding:10px 12px;cursor:pointer;transition:background .12s}
-  .mod-cell:hover{background:var(--bg4)}
-  .mod-cell .mc-id{font-size:9px;letter-spacing:2px;color:var(--mute);margin-bottom:3px}
-  .mod-cell .mc-name{font-size:11px;color:var(--txt)}
-  .mod-cell .mc-file{font-size:9px;color:var(--red2);margin-top:2px}
-  .fact-row{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--bg3);border:1px solid var(--mute2);border-radius:2px;margin-bottom:6px}
-  .fact-key{font-size:10px;color:var(--red2);letter-spacing:1px;min-width:120px}
-  .fact-val{font-size:11px;color:var(--txt);flex:1}
-  .fact-del{background:none;border:1px solid var(--mute2);color:var(--mute);font-family:var(--mono);font-size:10px;padding:2px 8px;cursor:pointer;border-radius:2px}
-  .fact-del:hover{border-color:var(--red);color:var(--red)}
-  .add-fact-row{display:flex;gap:8px;margin-top:10px}
-  .fact-input{background:var(--bg3);border:1px solid var(--mute2);color:var(--txt);font-family:var(--mono);font-size:11px;padding:6px 10px;border-radius:2px;outline:none}
-  .fact-input:focus{border-color:var(--red)}
-  .mem-stat{background:var(--bg3);border:1px solid var(--mute2);padding:10px 14px;border-radius:2px;margin-bottom:10px}
-  .mem-stat-k{font-size:9px;letter-spacing:2px;color:var(--mute);margin-bottom:4px}
-  .mem-stat-v{font-size:18px;color:var(--txt)}
-  .mem-stats-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}
-  .task-item{background:var(--bg3);border:1px solid var(--mute2);padding:8px 10px;border-radius:2px;margin-bottom:6px}
-  .task-item .ti-id{font-size:9px;color:var(--mute);letter-spacing:1px}
-  .task-item .ti-desc{font-size:11px;color:var(--txt);margin-top:2px}
-  .task-item .ti-status{font-size:9px;margin-top:4px}
-  .ti-status.done{color:var(--green)}.ti-status.running{color:var(--red2)}.ti-status.queued{color:var(--mute)}
-  .recent-msg{padding:6px 0;border-bottom:1px solid var(--mute2);font-size:11px}
-  .recent-msg .rm-role{color:var(--red2);font-size:9px;letter-spacing:1px;margin-bottom:2px}
-  .recent-msg .rm-role.usr{color:var(--green)}
-  .recent-msg .rm-content{color:#888;line-height:1.5}
-  .sb-stat{display:flex;align-items:center;gap:5px}
-  .sb-stat .k{color:var(--mute2)}.sb-stat .v{color:var(--txt)}
-  .sb-stat .v.g{color:var(--green)}.sb-stat .v.r{color:var(--red2)}
-  .btn-sm{background:none;border:1px solid var(--mute2);color:var(--mute);font-family:var(--mono);font-size:10px;padding:3px 10px;cursor:pointer;border-radius:2px}
-  .btn-sm:hover{border-color:var(--red);color:var(--red)}
-  .section-label{font-size:9px;letter-spacing:3px;color:var(--mute);margin-bottom:8px;margin-top:16px}
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#080808;--bg2:#0f0f0f;--bg3:#141414;--dim:#1e1e1e;
+  --red:#c0392b;--red2:#e74c3c;--green:#2ecc71;
+  --txt:#e0e0e0;--mute:#555;--mute2:#2a2a2a;
+  --mono:'Courier New',Courier,monospace;
+}
+html,body{height:100%;background:var(--bg);color:var(--txt);font-family:var(--mono);font-size:13px;overflow:hidden}
+.layout{display:grid;grid-template-rows:42px 1fr 28px;grid-template-columns:200px 1fr;height:100vh}
+.topbar{grid-column:1/-1;background:var(--bg2);border-bottom:1px solid var(--dim);padding:0 16px;display:flex;align-items:center;gap:10px}
+.tb-dot{width:9px;height:9px;border-radius:50%}
+.tb-dot.r{background:var(--red)}.tb-dot.y{background:#444}.tb-dot.g{background:var(--green)}
+.tb-title{font-size:13px;letter-spacing:3px;color:var(--txt);margin-left:6px}
+.tb-ver{font-size:10px;color:var(--mute);letter-spacing:2px}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+.online-dot{width:7px;height:7px;border-radius:50%;background:var(--green)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.online-dot{animation:pulse 2s infinite}
+.tb-stat{font-size:10px;color:var(--green);letter-spacing:1px}
+.tb-info{font-size:10px;color:var(--mute);letter-spacing:1px}
+.voice-btn{background:rgba(192,57,43,.2);border:1px solid var(--red);border-radius:3px;padding:3px 10px;color:var(--red2);font-family:var(--mono);font-size:10px;letter-spacing:1px;cursor:pointer}
+.voice-btn.off{background:var(--bg3);border-color:var(--dim);color:var(--mute)}
+
+.sidebar{background:var(--bg2);border-right:1px solid var(--dim);display:flex;flex-direction:column;overflow-y:auto}
+.sb-sec{padding:8px 0}
+.sb-lbl{font-size:9px;letter-spacing:3px;color:var(--mute);padding:0 14px 5px}
+.sb-item{padding:7px 14px;cursor:pointer;font-size:11px;color:var(--mute);display:flex;align-items:center;justify-content:space-between;border-left:2px solid transparent;transition:all .1s}
+.sb-item:hover{background:var(--bg3);color:var(--txt)}
+.sb-item.active{color:var(--red2);border-left-color:var(--red2);background:var(--bg3)}
+.sb-key{font-size:9px;color:var(--mute2)}
+.sb-div{height:1px;background:var(--mute2);margin:3px 14px}
+.sb-val{color:var(--txt);margin-left:4px}
+
+.main{display:flex;flex-direction:column;overflow:hidden}
+.panel{display:none;flex-direction:column;flex:1;overflow:hidden}
+.panel.active{display:flex}
+
+/* Chat */
+.chat-log{flex:1;overflow-y:auto;padding:16px 20px;display:flex;flex-direction:column;gap:10px}
+.chat-log::-webkit-scrollbar{width:3px}
+.chat-log::-webkit-scrollbar-thumb{background:var(--mute2)}
+.msg{display:flex;flex-direction:column;gap:3px}
+.msg-hdr{font-size:10px;letter-spacing:1px;display:flex;gap:8px;align-items:center}
+.who{color:var(--mute)}.who.sp{color:var(--red2)}.who.usr{color:var(--green)}
+.ts{font-size:9px;color:var(--mute2)}
+.msg-body{font-size:12px;line-height:1.7;padding-left:10px}
+.msg-body.sp{border-left:2px solid var(--red);color:#ccc}
+.msg-body.usr{border-left:2px solid var(--green);color:#aaa}
+.msg-body.sys{color:var(--mute);font-size:11px;font-style:italic;border-left:none;padding-left:0}
+.typing{display:none;align-items:center;gap:4px;padding:4px 20px}
+.typing.show{display:flex}
+.typing span{width:5px;height:5px;border-radius:50%;background:var(--red);opacity:.3}
+@keyframes blink{0%,100%{opacity:.3}50%{opacity:1}}
+.typing span:nth-child(1){animation:blink 1.2s .0s infinite}
+.typing span:nth-child(2){animation:blink 1.2s .2s infinite}
+.typing span:nth-child(3){animation:blink 1.2s .4s infinite}
+.typing-txt{font-size:10px;color:var(--mute);margin-left:4px}
+.input-zone{background:var(--bg2);border-top:1px solid var(--dim);padding:10px 16px;display:flex;gap:8px;align-items:center}
+.prompt-sym{color:var(--red);font-size:14px;flex-shrink:0}
+.cmd-input{flex:1;background:transparent;border:none;outline:none;color:var(--txt);font-family:var(--mono);font-size:13px;caret-color:var(--red)}
+.cmd-input::placeholder{color:var(--mute2)}
+.mic-btn{background:var(--bg3);border:1px solid var(--dim);border-radius:3px;padding:7px 10px;color:var(--mute);font-size:12px;cursor:pointer;transition:all .1s}
+.mic-btn.active{color:var(--red2);border-color:var(--red)}
+.exec-btn{background:var(--red);border:none;padding:7px 16px;color:#fff;font-family:var(--mono);font-size:11px;letter-spacing:2px;cursor:pointer;border-radius:3px}
+.exec-btn:hover{background:var(--red2)}
+.exec-btn:active{transform:scale(.97)}
+
+/* Memory panel */
+.panel-hdr{padding:12px 20px;border-bottom:1px solid var(--dim);display:flex;align-items:center;gap:10px}
+.panel-title{font-size:10px;letter-spacing:3px;color:var(--mute)}
+.btn-sm{background:none;border:1px solid var(--dim);color:var(--mute);font-family:var(--mono);font-size:10px;padding:3px 10px;cursor:pointer;border-radius:2px}
+.btn-sm:hover{border-color:var(--red);color:var(--red2)}
+.panel-body{flex:1;overflow-y:auto;padding:14px 20px;display:flex;flex-direction:column;gap:12px}
+.mem-section{display:flex;flex-direction:column;gap:6px}
+.mem-lbl{font-size:9px;letter-spacing:3px;color:var(--mute);margin-bottom:2px}
+.mem-item{background:var(--bg2);border:1px solid var(--dim);border-radius:3px;padding:8px 12px}
+.mem-cat{font-size:9px;color:var(--red2);letter-spacing:1px;margin-bottom:3px}
+.mem-text{font-size:11px;color:var(--txt)}
+.mem-date{font-size:9px;color:var(--mute);margin-top:3px}
+.mem-empty{font-size:11px;color:var(--mute);font-style:italic}
+.add-fact-row{display:flex;gap:8px;margin-top:4px}
+.fact-input{flex:1;background:var(--bg2);border:1px solid var(--dim);border-radius:3px;padding:6px 10px;color:var(--txt);font-family:var(--mono);font-size:11px;outline:none}
+.fact-input:focus{border-color:var(--red)}
+.profile-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.profile-item{background:var(--bg2);border:1px solid var(--dim);border-radius:3px;padding:8px 10px}
+.profile-key{font-size:9px;color:var(--mute);letter-spacing:1px;margin-bottom:2px}
+.profile-val{font-size:11px;color:var(--txt)}
+
+/* Modules panel */
+.mod-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--dim);margin:14px 20px;border-radius:4px;overflow:hidden}
+.mod-cell{background:var(--bg2);padding:12px 14px;cursor:pointer;transition:background .1s}
+.mod-cell:hover{background:var(--bg3)}
+.mod-cell.active-mod{background:rgba(192,57,43,.1);border-left:2px solid var(--red)}
+.mc-id{font-size:9px;letter-spacing:2px;color:var(--mute);margin-bottom:4px}
+.mc-name{font-size:12px;color:var(--txt)}
+.mc-status{font-size:9px;margin-top:3px}
+.mc-status.on{color:var(--green)}.mc-status.off{color:var(--mute)}
+
+/* Tasks panel */
+.task-item{background:var(--bg2);border:1px solid var(--dim);border-radius:3px;padding:8px 12px}
+.ti-id{font-size:9px;color:var(--mute);letter-spacing:1px}
+.ti-desc{font-size:11px;color:var(--txt);margin:3px 0}
+.ti-status{font-size:9px}.ti-status.done{color:var(--green)}.ti-status.running{color:var(--red2)}.ti-status.queued{color:var(--mute)}
+
+/* Statusbar */
+.statusbar{grid-column:1/-1;background:var(--bg2);border-top:1px solid var(--dim);padding:0 16px;display:flex;align-items:center;gap:16px;font-size:10px;color:var(--mute)}
+.sb-s{display:flex;gap:5px}.sb-s .k{color:var(--mute2)}.sb-s .v{color:var(--txt)}.sb-s .v.g{color:var(--green)}.sb-s .v.r{color:var(--red2)}
 </style>
 </head>
 <body>
 <div class="layout">
-  <div class="topbar">
-    <div class="tb-dot r"></div><div class="tb-dot y"></div><div class="tb-dot g"></div>
-    <div><div class="tb-title">SPIDEY</div></div>
-    <div class="tb-sub">v2.0 — agent terminal</div>
-    <div class="tb-status">
-      <div class="online-dot"></div>
-      <span id="tb-status-text" style="color:var(--green);font-size:10px;letter-spacing:1px">ONLINE</span>
-      <span style="color:var(--mute);margin-left:8px" id="tb-uptime">00:00h</span>
-      <span style="color:var(--mute);margin-left:8px" id="tb-memories">0 memories</span>
-      <button id="voice-toggle" onclick="toggleVoice()" title="Toggle Spidey voice" style="margin-left:14px;background:rgba(192,57,43,.2);border:1px solid var(--red);border-radius:3px;padding:3px 10px;color:var(--red2);font-family:var(--mono);font-size:10px;letter-spacing:1px;cursor:pointer">🔊 VOICE ON</button>
+
+<!-- Topbar -->
+<div class="topbar">
+  <div class="tb-dot r"></div><div class="tb-dot y"></div><div class="tb-dot g"></div>
+  <div class="tb-title">SPIDEY</div>
+  <div class="tb-ver">v3.0 — agent terminal</div>
+  <div class="tb-right">
+    <div class="online-dot"></div>
+    <span class="tb-stat" id="tb-status">ONLINE</span>
+    <span class="tb-info" id="tb-uptime">00:00h</span>
+    <span class="tb-info" id="tb-mem">0 memories</span>
+    <button class="voice-btn" id="voice-btn" onclick="toggleVoice()">🔊 VOICE ON</button>
+  </div>
+</div>
+
+<!-- Sidebar -->
+<div class="sidebar">
+  <div class="sb-sec">
+    <div class="sb-lbl">NAVIGATION</div>
+    <div class="sb-item active" onclick="sw('chat',this)">terminal<span class="sb-key">^1</span></div>
+    <div class="sb-item" onclick="sw('memory',this)">memory<span class="sb-key">^2</span></div>
+    <div class="sb-item" onclick="sw('modules',this)">modules<span class="sb-key">^3</span></div>
+    <div class="sb-item" onclick="sw('tasks',this)">tasks<span class="sb-key">^4</span></div>
+  </div>
+  <div class="sb-div"></div>
+  <div class="sb-sec">
+    <div class="sb-lbl">QUICK ACTIONS</div>
+    <div class="sb-item" onclick="qcmd('give me a morning briefing')">briefing</div>
+    <div class="sb-item" onclick="qcmd('what do you remember about me?')">recall</div>
+    <div class="sb-item" onclick="qcmd('what can you do right now?')">capabilities</div>
+    <div class="sb-item" onclick="clearSession()">clear log</div>
+  </div>
+  <div class="sb-div"></div>
+  <div class="sb-sec">
+    <div class="sb-lbl">SYSTEM</div>
+    <div class="sb-item">memories:<span class="sb-val" id="sb-mem">0</span></div>
+    <div class="sb-item">queue:<span class="sb-val" id="sb-queue">0</span></div>
+    <div class="sb-item">model:<span class="sb-val" id="sb-model">—</span></div>
+  </div>
+</div>
+
+<!-- Main -->
+<div class="main">
+
+  <!-- CHAT -->
+  <div class="panel active" id="panel-chat">
+    <div class="chat-log" id="chat-log">
+      <div class="msg">
+        <div class="msg-hdr"><span class="who sp">[SPIDEY]</span><span class="ts">system boot</span></div>
+        <div class="msg-body sp">Hey boss. Spidey online. Memory loaded. What's the mission?</div>
+      </div>
+    </div>
+    <div class="typing" id="typing"><span></span><span></span><span></span><span class="typing-txt">spidey is thinking...</span></div>
+    <div class="input-zone">
+      <span class="prompt-sym">$</span>
+      <input class="cmd-input" id="cmd-input" placeholder="talk to spidey..." autocomplete="off" spellcheck="false"/>
+      <button class="mic-btn" id="mic-btn" onclick="toggleMic()" title="click to speak">🎤</button>
+      <button class="exec-btn" onclick="send()">EXEC</button>
     </div>
   </div>
 
-  <div class="sidebar">
-    <div class="sb-section">
-      <div class="sb-label">NAVIGATION</div>
-      <div class="sb-item active" onclick="switchPanel('chat',this)"><i class="ti ti-terminal" aria-hidden="true"></i> terminal<span class="si-key">^1</span></div>
-      <div class="sb-item" onclick="switchPanel('memory',this)"><i class="ti ti-brain" aria-hidden="true"></i> memory<span class="si-key">^2</span></div>
-      <div class="sb-item" onclick="switchPanel('modules',this)"><i class="ti ti-layout-grid" aria-hidden="true"></i> modules<span class="si-key">^3</span></div>
-      <div class="sb-item" onclick="switchPanel('tasks',this)"><i class="ti ti-list-check" aria-hidden="true"></i> tasks<span class="si-key">^4</span></div>
+  <!-- MEMORY -->
+  <div class="panel" id="panel-memory">
+    <div class="panel-hdr">
+      <div class="panel-title">MEMORY STORE</div>
+      <button class="btn-sm" onclick="loadMemory()" style="margin-left:auto">refresh</button>
     </div>
-    <div class="sb-divider"></div>
-    <div class="sb-section">
-      <div class="sb-label">QUICK ACTIONS</div>
-      <div class="sb-item" onclick="quickCmd('give me a status briefing')"><i class="ti ti-report" aria-hidden="true"></i> briefing</div>
-      <div class="sb-item" onclick="quickCmd('what do you remember about me?')"><i class="ti ti-history" aria-hidden="true"></i> recall</div>
-      <div class="sb-item" onclick="clearSession()"><i class="ti ti-trash" aria-hidden="true"></i> clear log</div>
-    </div>
-    <div class="sb-divider"></div>
-    <div class="sb-section">
-      <div class="sb-label">SYSTEM</div>
-      <div class="sb-item"><i class="ti ti-database" aria-hidden="true"></i> memories: <span id="sb-mcount" style="color:var(--txt);margin-left:4px">0</span></div>
-      <div class="sb-item"><i class="ti ti-stack" aria-hidden="true"></i> queue: <span id="sb-qcount" style="color:var(--txt);margin-left:4px">0</span></div>
+    <div class="panel-body" id="memory-body">
+      <div class="mem-empty">loading memory...</div>
     </div>
   </div>
 
-  <div class="main">
-
-    <!-- PANEL: Chat -->
-    <div class="panel active" id="panel-chat">
-      <div class="chat-wrap" id="chat-log">
-        <div class="msg">
-          <div class="msg-header"><span class="who arc">[SPIDEY]</span><span class="ts">system boot</span></div>
-          <div class="msg-body arc">Memory online. I remember everything now, boss. What's the mission?</div>
-        </div>
-      </div>
-      <div class="typing" id="typing-indicator">
-        <span></span><span></span><span></span>
-        <span style="font-size:10px;color:var(--mute);margin-left:6px">spidey is thinking...</span>
-      </div>
-      <div class="input-zone">
-        <span class="prompt-sym">$</span>
-        <input class="cmd-input" id="cmd-input" placeholder="enter command..." autocomplete="off" spellcheck="false"/>
-        <button id="mic-btn" onclick="toggleMic()" title="Hold to speak" style="background:var(--bg3);border:1px solid var(--dim);border-radius:3px;padding:7px 12px;color:var(--mute);font-family:var(--mono);font-size:12px;cursor:pointer;transition:all .15s">🎤</button>
-        <button class="exec-btn" onclick="sendMessage()">EXEC</button>
-      </div>
+  <!-- MODULES -->
+  <div class="panel" id="panel-modules">
+    <div class="panel-hdr"><div class="panel-title">LOADED MODULES</div></div>
+    <div class="mod-grid">
+      <div class="mod-cell active-mod" onclick="qcmd('tell me about your file access capabilities')"><div class="mc-id">01 / FILES</div><div class="mc-name">vault</div><div class="mc-status on">● phase 5</div></div>
+      <div class="mod-cell" onclick="qcmd('how do you handle emails and messages?')"><div class="mc-id">02 / COMMS</div><div class="mc-name">signal</div><div class="mc-status off">○ pending</div></div>
+      <div class="mod-cell active-mod" onclick="qcmd('search the web for latest AI news')"><div class="mc-id">03 / NET</div><div class="mc-name">crawler</div><div class="mc-status on">● phase 3</div></div>
+      <div class="mod-cell" onclick="qcmd('how will you control smart home devices?')"><div class="mc-id">04 / IOT</div><div class="mc-name">lair</div><div class="mc-status off">○ phase 6</div></div>
+      <div class="mod-cell active-mod" onclick="qcmd('help me debug some code')"><div class="mc-id">05 / DEV</div><div class="mc-name">forge</div><div class="mc-status on">● active</div></div>
+      <div class="mod-cell" onclick="qcmd('what apps can you automate?')"><div class="mc-id">06 / AUTO</div><div class="mc-name">silk</div><div class="mc-status off">○ phase 5</div></div>
+      <div class="mod-cell active-mod" onclick="qcmd('say hello out loud')"><div class="mc-id">07 / VOICE</div><div class="mc-name">sense</div><div class="mc-status on">● active</div></div>
+      <div class="mod-cell" onclick="qcmd('what is on my schedule today?')"><div class="mc-id">08 / TIME</div><div class="mc-name">clock</div><div class="mc-status off">○ phase 4</div></div>
+      <div class="mod-cell active-mod" onclick="qcmd('what do you remember about me?')"><div class="mc-id">09 / MEM</div><div class="mc-name">thread</div><div class="mc-status on">● active</div></div>
     </div>
-
-    <!-- PANEL: Memory -->
-    <div class="panel" id="panel-memory">
-      <div class="panel-header">
-        <div class="panel-title">MEMORY STORE</div>
-        <button class="btn-sm" onclick="loadMemory()" style="margin-left:auto">refresh</button>
-        <button class="btn-sm" onclick="wipeConversations()">wipe conversations</button>
-        <button class="btn-sm" onclick="wipeFacts()">wipe facts</button>
-      </div>
-      <div class="panel-body">
-        <div class="mem-stats-grid">
-          <div class="mem-stat"><div class="mem-stat-k">TOTAL MESSAGES</div><div class="mem-stat-v" id="mem-total">—</div></div>
-          <div class="mem-stat"><div class="mem-stat-k">SESSIONS</div><div class="mem-stat-v" id="mem-sessions">—</div></div>
-          <div class="mem-stat"><div class="mem-stat-k">FACTS STORED</div><div class="mem-stat-v" id="mem-facts-count">—</div></div>
-        </div>
-
-        <div class="section-label">FACTS ABOUT YOU</div>
-        <div id="facts-list"></div>
-        <div class="add-fact-row">
-          <input class="fact-input" id="fact-key" placeholder="key (e.g. city)" style="width:140px"/>
-          <input class="fact-input" id="fact-val" placeholder="value (e.g. Chennai)" style="flex:1"/>
-          <button class="exec-btn" onclick="addFact()" style="font-size:10px;padding:6px 12px">+ ADD</button>
-        </div>
-
-        <div class="section-label">RECENT CONVERSATIONS</div>
-        <div id="recent-list"></div>
-      </div>
-    </div>
-
-    <!-- PANEL: Modules -->
-    <div class="panel" id="panel-modules">
-      <div class="panel-header"><div class="panel-title">LOADED MODULES</div></div>
-      <div class="panel-body">
-        <div class="mod-grid">
-          <div class="mod-cell" onclick="goChat('explain how vault.sys file access module works')"><div class="mc-id">01 / FILES</div><div class="mc-name">vault</div><div class="mc-file">vault.sys</div></div>
-          <div class="mod-cell" onclick="goChat('explain how signal.sys email module works')"><div class="mc-id">02 / COMMS</div><div class="mc-name">signal</div><div class="mc-file">signal.sys</div></div>
-          <div class="mod-cell" onclick="goChat('explain how crawler.sys web research module works')"><div class="mc-id">03 / NET</div><div class="mc-name">crawler</div><div class="mc-file">crawler.sys</div></div>
-          <div class="mod-cell" onclick="goChat('explain how lair.sys smart home module works')"><div class="mc-id">04 / IOT</div><div class="mc-name">lair</div><div class="mc-file">lair.sys</div></div>
-          <div class="mod-cell" onclick="goChat('explain how forge.sys coding assistant works')"><div class="mc-id">05 / DEV</div><div class="mc-name">forge</div><div class="mc-file">forge.sys</div></div>
-          <div class="mod-cell" onclick="goChat('explain how silk.sys app automation works')"><div class="mc-id">06 / AUTO</div><div class="mc-name">silk</div><div class="mc-file">silk.sys</div></div>
-          <div class="mod-cell" onclick="goChat('explain how sense.sys voice module works')"><div class="mc-id">07 / VOICE</div><div class="mc-name">sense</div><div class="mc-file">sense.sys</div></div>
-          <div class="mod-cell" onclick="goChat('explain how clock.sys calendar module works')"><div class="mc-id">08 / TIME</div><div class="mc-name">clock</div><div class="mc-file">clock.sys</div></div>
-          <div class="mod-cell" onclick="goChat('explain how thread.sys memory module works')"><div class="mc-id">09 / MEM</div><div class="mc-name">thread ✓</div><div class="mc-file">thread.sys — ACTIVE</div></div>
-        </div>
-        <div style="margin-top:12px;font-size:10px;color:var(--mute)">thread.sys active — phase 2 complete. phases 3–6 pending.</div>
-      </div>
-    </div>
-
-    <!-- PANEL: Tasks -->
-    <div class="panel" id="panel-tasks">
-      <div class="panel-header">
-        <div class="panel-title">TASK QUEUE</div>
-        <button class="btn-sm" onclick="loadTasks()" style="margin-left:auto">refresh</button>
-      </div>
-      <div class="panel-body" id="task-list">
-        <div style="font-size:11px;color:var(--mute)">no tasks. queue is clear.</div>
-      </div>
-    </div>
-
+    <div style="padding:0 20px;font-size:10px;color:var(--mute)">● = active &nbsp;·&nbsp; ○ = coming in phase</div>
   </div>
 
-  <div class="statusbar">
-    <div class="sb-stat"><span class="k">agent:</span><span class="v">SPIDEY</span></div>
-    <div class="sb-stat"><span class="k">model:</span><span class="v">gemini-2.5-flash</span></div>
-    <div class="sb-stat"><span class="k">status:</span><span class="v g" id="stat-status">online</span></div>
-    <div class="sb-stat"><span class="k">memories:</span><span class="v r" id="stat-mem">0</span></div>
-    <div class="sb-stat" style="margin-left:auto"><span class="k">uptime:</span><span class="v" id="stat-uptime">--</span></div>
+  <!-- TASKS -->
+  <div class="panel" id="panel-tasks">
+    <div class="panel-hdr">
+      <div class="panel-title">TASK QUEUE</div>
+      <button class="btn-sm" onclick="loadTasks()" style="margin-left:auto">refresh</button>
+    </div>
+    <div class="panel-body" id="task-list"><div class="mem-empty">no tasks queued.</div></div>
   </div>
+
+</div>
+
+<!-- Statusbar -->
+<div class="statusbar">
+  <div class="sb-s"><span class="k">agent:</span><span class="v">SPIDEY</span></div>
+  <div class="sb-s"><span class="k">model:</span><span class="v" id="stat-model">llama-3.3-70b</span></div>
+  <div class="sb-s"><span class="k">status:</span><span class="v g" id="stat-status">online</span></div>
+  <div class="sb-s"><span class="k">queue:</span><span class="v r" id="stat-queue">0</span></div>
+  <div class="sb-s" style="margin-left:auto"><span class="k">uptime:</span><span class="v" id="stat-uptime">--</span></div>
+</div>
+
 </div>
 
 <script>
 const API = window.location.origin + '/api';
 
-function switchPanel(name, el) {
+// ── Panel switching ────────────────────────────────────────────────────────────
+function sw(name, el) {
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.sb-item').forEach(i => i.classList.remove('active'));
   document.getElementById('panel-' + name).classList.add('active');
-  el.classList.add('active');
-  if (name === 'memory') loadMemory();
-  if (name === 'tasks') loadTasks();
+  if(el) el.classList.add('active');
+  if(name === 'memory') loadMemory();
+  if(name === 'tasks') loadTasks();
 }
 
-function goChat(msg) {
-  switchPanel('chat', document.querySelectorAll('.sb-item')[0]);
-  setTimeout(() => sendMessage(msg), 100);
+function qcmd(cmd) {
+  sw('chat', document.querySelectorAll('.sb-item')[0]);
+  setTimeout(() => send(cmd), 100);
 }
 
+// ── Chat ───────────────────────────────────────────────────────────────────────
 function ts() { return new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'}); }
 
 function addMsg(who, text) {
   const log = document.getElementById('chat-log');
   const div = document.createElement('div');
   div.className = 'msg';
-  div.innerHTML = `<div class="msg-header"><span class="who ${who==='SPIDEY'?'arc':'usr'}">[${who}]</span><span class="ts">${ts()}</span></div><div class="msg-body ${who==='SPIDEY'?'arc':'usr'}" id="msg-${Date.now()}"></div>`;
+  const isSp = who === 'SPIDEY';
+  div.innerHTML = `
+    <div class="msg-hdr"><span class="who ${isSp?'sp':'usr'}">[${who}]</span><span class="ts">${ts()}</span></div>
+    <div class="msg-body ${isSp?'sp':'usr'}" id="mb-${Date.now()}">${text}</div>`;
   log.appendChild(div);
   log.scrollTop = log.scrollHeight;
-  return div.querySelector('[id^="msg-"]');
+  return div.querySelector('[id^="mb-"]');
 }
 
 function addSys(text) {
@@ -260,216 +270,216 @@ function addSys(text) {
   log.scrollTop = log.scrollHeight;
 }
 
-async function sendMessage(override) {
+async function send(override) {
   const input = document.getElementById('cmd-input');
   const msg = override || input.value.trim();
   if (!msg) return;
   input.value = '';
   addMsg('YOU', msg);
-  document.getElementById('typing-indicator').classList.add('show');
+  document.getElementById('typing').classList.add('show');
   const bubble = addMsg('SPIDEY', '');
   try {
-    const res = await fetch(`${API}/chat`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:msg,stream:true})});
-    if (!res.ok) { const e = await res.json(); bubble.textContent=`[ERROR] ${e.detail}`; document.getElementById('typing-indicator').classList.remove('show'); return; }
+    const res = await fetch(`${API}/chat`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({message: msg, stream: true})
+    });
+    if (!res.ok) {
+      const e = await res.json();
+      bubble.textContent = `[ERROR] ${e.detail}`;
+      document.getElementById('typing').classList.remove('show');
+      return;
+    }
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let full = '';
     while (true) {
-      const {done,value} = await reader.read();
+      const {done, value} = await reader.read();
       if (done) break;
-      const lines = decoder.decode(value).split('\n');
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const text = line.slice(6);
-          if (text==='[DONE]') { break; }
-          if (text.startsWith('[ERROR]')) { bubble.textContent=text; break; }
-          full += text;
-          bubble.textContent = full;
-          document.getElementById('chat-log').scrollTop = document.getElementById('chat-log').scrollHeight;
-        }
+      for (const line of decoder.decode(value).split('\n')) {
+        if (!line.startsWith('data: ')) continue;
+        const text = line.slice(6);
+        if (text.trim() === '[DONE]') break;
+        if (text.startsWith('[ERROR]')) { bubble.textContent = text; break; }
+        full += text;
+        bubble.textContent = full;
+        document.getElementById('chat-log').scrollTop = document.getElementById('chat-log').scrollHeight;
       }
     }
-  } catch(e) { bubble.textContent=`[ERROR] Cannot reach SPIDEY server.`; }
-  document.getElementById('typing-indicator').classList.remove('show');
+  } catch(e) {
+    bubble.textContent = '[ERROR] Cannot reach SPIDEY. Is the server running?';
+  }
+  document.getElementById('typing').classList.remove('show');
   updateStatus();
 }
 
-function quickCmd(cmd) { switchPanel('chat',document.querySelectorAll('.sb-item')[0]); sendMessage(cmd); }
-
 async function clearSession() {
-  await fetch(`${API}/history`,{method:'DELETE'});
-  document.getElementById('chat-log').innerHTML='';
-  addSys('session cleared — long-term memory intact');
+  await fetch(`${API}/history`, {method:'DELETE'});
+  document.getElementById('chat-log').innerHTML = '';
+  addSys('session cleared');
 }
 
-// ── Memory panel ──────────────────────────────────────────────────────────────
+// ── Memory panel ───────────────────────────────────────────────────────────────
 async function loadMemory() {
+  const body = document.getElementById('memory-body');
+  body.innerHTML = '<div class="mem-empty">loading...</div>';
   try {
-    const res = await fetch(`${API}/memory`);
-    const data = await res.json();
-    document.getElementById('mem-total').textContent = data.summary.total_messages || 0;
-    document.getElementById('mem-sessions').textContent = data.summary.sessions || 0;
-    document.getElementById('mem-facts-count').textContent = data.facts.length;
+    const [factsRes, profileRes, statsRes] = await Promise.all([
+      fetch(`${API}/memory/facts`),
+      fetch(`${API}/memory/profile`),
+      fetch(`${API}/memory/stats`)
+    ]);
+    const facts = (await factsRes.json()).facts || [];
+    const profile = (await profileRes.json()).profile || {};
+    const stats = await statsRes.json();
 
-    const fl = document.getElementById('facts-list');
-    fl.innerHTML = '';
-    if (!data.facts.length) {
-      fl.innerHTML = '<div style="font-size:11px;color:var(--mute)">no facts stored yet. add some below.</div>';
+    let html = '';
+
+    // Stats
+    html += `<div class="mem-section">
+      <div class="mem-lbl">STATS</div>
+      <div class="profile-grid">
+        <div class="profile-item"><div class="profile-key">conversations</div><div class="profile-val">${stats.conversations}</div></div>
+        <div class="profile-item"><div class="profile-key">facts stored</div><div class="profile-val">${stats.facts}</div></div>
+      </div>
+    </div>`;
+
+    // Profile
+    const profKeys = Object.keys(profile);
+    html += `<div class="mem-section"><div class="mem-lbl">OWNER PROFILE</div>`;
+    if (profKeys.length === 0) {
+      html += `<div class="mem-empty">no profile data yet. tell Spidey about yourself.</div>`;
     } else {
-      data.facts.forEach(f => {
-        const d = document.createElement('div');
-        d.className = 'fact-row';
-        d.innerHTML = `<span class="fact-key">${f.key}</span><span class="fact-val">${f.value}</span><button class="fact-del" onclick="deleteFact('${f.key}')">del</button>`;
-        fl.appendChild(d);
+      html += `<div class="profile-grid">`;
+      profKeys.forEach(k => {
+        html += `<div class="profile-item"><div class="profile-key">${k}</div><div class="profile-val">${profile[k].value}</div></div>`;
+      });
+      html += `</div>`;
+    }
+    html += `</div>`;
+
+    // Facts
+    html += `<div class="mem-section"><div class="mem-lbl">STORED FACTS</div>`;
+    if (facts.length === 0) {
+      html += `<div class="mem-empty">no facts yet. say "remember that..." to store something.</div>`;
+    } else {
+      facts.forEach(f => {
+        html += `<div class="mem-item">
+          <div class="mem-cat">${f.category}</div>
+          <div class="mem-text">${f.fact}</div>
+          <div class="mem-date">${f.timestamp}</div>
+        </div>`;
       });
     }
+    html += `</div>`;
 
-    const rl = document.getElementById('recent-list');
-    rl.innerHTML = '';
-    if (!data.recent.length) {
-      rl.innerHTML = '<div style="font-size:11px;color:var(--mute)">no conversations yet.</div>';
-    } else {
-      data.recent.slice().reverse().forEach(m => {
-        const d = document.createElement('div');
-        d.className = 'recent-msg';
-        d.innerHTML = `<div class="rm-role ${m.role==='user'?'usr':''}">${m.role==='user'?'YOU':'SPIDEY'} · ${m.date||''}</div><div class="rm-content">${m.content.slice(0,120)}${m.content.length>120?'...':''}</div>`;
-        rl.appendChild(d);
-      });
-    }
-  } catch(e) {}
+    // Add fact manually
+    html += `<div class="mem-section">
+      <div class="mem-lbl">ADD FACT MANUALLY</div>
+      <div class="add-fact-row">
+        <input class="fact-input" id="fact-input" placeholder="type a fact to remember..."/>
+        <button class="btn-sm" onclick="addFact()">save</button>
+      </div>
+    </div>`;
+
+    body.innerHTML = html;
+  } catch(e) {
+    body.innerHTML = `<div class="mem-empty">[ERROR] ${e.message}</div>`;
+  }
 }
 
 async function addFact() {
-  const key = document.getElementById('fact-key').value.trim();
-  const val = document.getElementById('fact-val').value.trim();
-  if (!key || !val) return;
-  await fetch(`${API}/memory/fact`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,value:val})});
-  document.getElementById('fact-key').value='';
-  document.getElementById('fact-val').value='';
+  const input = document.getElementById('fact-input');
+  const fact = input.value.trim();
+  if (!fact) return;
+  await fetch(`${API}/memory/fact`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({fact, category: 'manual'})
+  });
+  input.value = '';
   loadMemory();
 }
 
-async function deleteFact(key) {
-  await fetch(`${API}/memory/fact/${key}`,{method:'DELETE'});
-  loadMemory();
-}
-
-async function wipeConversations() {
-  if (!confirm('Wipe all conversation history?')) return;
-  await fetch(`${API}/memory/conversations`,{method:'DELETE'});
-  loadMemory();
-}
-
-async function wipeFacts() {
-  if (!confirm('Wipe all stored facts?')) return;
-  await fetch(`${API}/memory/facts`,{method:'DELETE'});
-  loadMemory();
-}
-
+// ── Tasks ──────────────────────────────────────────────────────────────────────
 async function loadTasks() {
   try {
     const res = await fetch(`${API}/tasks`);
     const data = await res.json();
     const list = document.getElementById('task-list');
-    list.innerHTML = '';
-    const all = [...data.queued,...data.completed];
-    if (!all.length) { list.innerHTML='<div style="font-size:11px;color:var(--mute)">no tasks. queue is clear.</div>'; return; }
-    all.forEach(t => {
-      const d = document.createElement('div');
-      d.className = 'task-item';
-      d.innerHTML = `<div class="ti-id">#${t.id}</div><div class="ti-desc">${t.description}</div><div class="ti-status ${t.status}">> ${t.status}${t.result?': '+t.result.slice(0,80)+'...':''}</div>`;
-      list.appendChild(d);
-    });
+    const all = [...data.queued, ...data.completed];
+    if (!all.length) { list.innerHTML = '<div class="mem-empty">no tasks. queue is clear.</div>'; return; }
+    list.innerHTML = all.map(t => `
+      <div class="task-item">
+        <div class="ti-id">#${t.id}</div>
+        <div class="ti-desc">${t.description}</div>
+        <div class="ti-status ${t.status}">> ${t.status}${t.result ? ': ' + t.result.slice(0,100) : ''}</div>
+      </div>`).join('');
   } catch(e) {}
 }
 
+// ── Status ─────────────────────────────────────────────────────────────────────
 async function updateStatus() {
   try {
-    const res = await fetch(`${API}/status`);
-    const data = await res.json();
-    document.getElementById('stat-uptime').textContent = data.uptime;
-    document.getElementById('stat-mem').textContent = data.total_memories;
-    document.getElementById('sb-mcount').textContent = data.total_memories;
-    document.getElementById('sb-qcount').textContent = data.queue_depth;
-    document.getElementById('tb-uptime').textContent = data.uptime;
-    document.getElementById('tb-memories').textContent = data.total_memories + ' memories';
+    const d = await (await fetch(`${API}/status`)).json();
+    document.getElementById('tb-uptime').textContent = d.uptime;
+    document.getElementById('tb-mem').textContent = `${d.memory.conversations} memories`;
+    document.getElementById('sb-mem').textContent = d.memory.conversations;
+    document.getElementById('sb-queue').textContent = d.queue_depth;
+    document.getElementById('sb-model').textContent = d.model?.split('-').slice(0,3).join('-') || '—';
+    document.getElementById('stat-uptime').textContent = d.uptime;
+    document.getElementById('stat-queue').textContent = d.queue_depth;
+    document.getElementById('stat-model').textContent = d.model || '—';
   } catch(e) {
-    document.getElementById('stat-status').textContent='offline';
-    document.getElementById('stat-status').style.color='var(--red2)';
+    document.getElementById('tb-status').textContent = 'OFFLINE';
+    document.getElementById('tb-status').style.color = 'var(--red2)';
+    document.getElementById('stat-status').textContent = 'offline';
   }
 }
 
+// ── Voice ──────────────────────────────────────────────────────────────────────
+let voiceOn = true;
+async function toggleVoice() {
+  voiceOn = !voiceOn;
+  const btn = document.getElementById('voice-btn');
+  await fetch(`${API}/voice/${voiceOn ? 'unmute' : 'mute'}`, {method:'POST'});
+  btn.textContent = voiceOn ? '🔊 VOICE ON' : '🔇 VOICE OFF';
+  btn.className = voiceOn ? 'voice-btn' : 'voice-btn off';
+}
+
+// ── Mic ────────────────────────────────────────────────────────────────────────
+let recog = null, micOn = false;
+function toggleMic() {
+  if (!('SpeechRecognition' in window) && !('webkitSpeechRecognition' in window)) {
+    addSys('mic not supported — try Chromium'); return;
+  }
+  if (micOn) { recog && recog.stop(); return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  recog = new SR();
+  recog.lang = 'en-US';
+  recog.interimResults = false;
+  const btn = document.getElementById('mic-btn');
+  btn.classList.add('active');
+  btn.textContent = '🔴';
+  micOn = true;
+  recog.onresult = e => { document.getElementById('cmd-input').value = e.results[0][0].transcript; send(); };
+  recog.onend = () => { micOn = false; btn.classList.remove('active'); btn.textContent = '🎤'; };
+  recog.onerror = e => { addSys(`mic: ${e.error}`); micOn = false; btn.classList.remove('active'); btn.textContent = '🎤'; };
+  recog.start();
+}
+
+// ── Keyboard shortcuts ─────────────────────────────────────────────────────────
 document.addEventListener('keydown', e => {
-  if ((e.ctrlKey||e.metaKey)&&e.key==='1') switchPanel('chat',document.querySelectorAll('.sb-item')[0]);
-  if ((e.ctrlKey||e.metaKey)&&e.key==='2') switchPanel('memory',document.querySelectorAll('.sb-item')[1]);
-  if ((e.ctrlKey||e.metaKey)&&e.key==='3') switchPanel('modules',document.querySelectorAll('.sb-item')[2]);
-  if ((e.ctrlKey||e.metaKey)&&e.key==='4') switchPanel('tasks',document.querySelectorAll('.sb-item')[3]);
-  if (e.key==='Enter'&&document.activeElement===document.getElementById('cmd-input')) sendMessage();
+  if (e.ctrlKey && e.key === '1') sw('chat', document.querySelectorAll('.sb-item')[0]);
+  if (e.ctrlKey && e.key === '2') sw('memory', document.querySelectorAll('.sb-item')[1]);
+  if (e.ctrlKey && e.key === '3') sw('modules', document.querySelectorAll('.sb-item')[2]);
+  if (e.ctrlKey && e.key === '4') sw('tasks', document.querySelectorAll('.sb-item')[3]);
+  if (e.key === 'Enter' && document.activeElement === document.getElementById('cmd-input')) send();
 });
 
 document.getElementById('cmd-input').focus();
 updateStatus();
-setInterval(updateStatus, 10000);
-
-// ── VOICE SYSTEM — server-side only (ElevenLabs via Python) ───────────────────
-// Browser does NOT speak — server handles all audio via ElevenLabs/Piper/espeak
-// Voice toggle mutes/unmutes the server
-
-let voiceEnabled = true;
-
-async function toggleVoice() {
-  voiceEnabled = !voiceEnabled;
-  const btn = document.getElementById('voice-toggle');
-  if (voiceEnabled) {
-    btn.textContent = '🔊 VOICE ON';
-    btn.style.color = 'var(--red2)';
-    btn.style.borderColor = 'var(--red)';
-    btn.style.background = 'rgba(192,57,43,.2)';
-    await fetch(`${API}/voice/unmute`, {method:'POST'});
-  } else {
-    btn.textContent = '🔇 VOICE OFF';
-    btn.style.color = 'var(--mute)';
-    btn.style.borderColor = 'var(--dim)';
-    btn.style.background = 'var(--bg3)';
-    await fetch(`${API}/voice/mute`, {method:'POST'});
-  }
-}
-
-// ── MIC INPUT — Web Speech API for input only (not output) ────────────────────
-let recognition = null;
-let micActive = false;
-
-function toggleMic() {
-  if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
-    addSys('mic not supported in this browser. try chromium.');
-    return;
-  }
-  if (micActive) { recognition && recognition.stop(); return; }
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  recognition = new SR();
-  recognition.lang = 'en-US';
-  recognition.interimResults = false;
-  const micBtn = document.getElementById('mic-btn');
-  micBtn.textContent = '🔴';
-  micBtn.style.color = 'var(--red2)';
-  micActive = true;
-  recognition.onresult = (e) => {
-    document.getElementById('cmd-input').value = e.results[0][0].transcript;
-    sendMessage();
-  };
-  recognition.onend = () => {
-    micActive = false;
-    micBtn.textContent = '🎤';
-    micBtn.style.color = 'var(--mute)';
-  };
-  recognition.onerror = (e) => {
-    addSys(`mic error: ${e.error}`);
-    micActive = false;
-    micBtn.textContent = '🎤';
-    micBtn.style.color = 'var(--mute)';
-  };
-  recognition.start();
-}
+setInterval(updateStatus, 15000);
 </script>
 </body>
 </html>

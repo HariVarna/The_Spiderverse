@@ -1,5 +1,6 @@
 """
-SPIDEY — Core Agent (Groq via httpx — Python 3.14 compatible)
+SPIDEY — Core Agent v3
+Groq via httpx | Memory | Voice | Web search ready
 """
 
 import uuid
@@ -24,23 +25,24 @@ from core.memory import (
 )
 
 agent_router = APIRouter()
-
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 conversation_history = []
-MAX_HISTORY = 16
+MAX_HISTORY = 12
 
 class Task:
-    def __init__(self, task_id, description):
-        self.id = task_id
-        self.description = description
+    def __init__(self, tid, desc):
+        self.id = tid
+        self.description = desc
         self.status = "queued"
         self.created_at = datetime.now().isoformat()
         self.result = None
 
 task_queue = deque()
 completed_tasks = []
+_start_time = datetime.now()
 
+# ── Pydantic models ────────────────────────────────────────────────────────────
 class ChatRequest(BaseModel):
     message: str
     stream: bool = True
@@ -65,100 +67,96 @@ class StatusResponse(BaseModel):
     status: str
     agent: str
     owner: str
+    model: str
     queue_depth: int
     history_turns: int
     uptime: str
     memory: dict
 
-_start_time = datetime.now()
+# ── Helpers ────────────────────────────────────────────────────────────────────
+def _headers():
+    return {"Authorization": f"Bearer {settings.GROQ_API_KEY}", "Content-Type": "application/json"}
 
-def _detect_facts(user_msg):
+def _detect_facts(msg):
     patterns = [
-        r"remember that (.+)", r"note that (.+)",
-        r"my name is (.+)", r"i prefer (.+)",
-        r"i like (.+)", r"i hate (.+)",
-        r"i work (?:at|on|with) (.+)",
+        (r"remember that (.+)", "general"),
+        (r"my name is (.+)", "identity"),
+        (r"i prefer (.+)", "preference"),
+        (r"i like (.+)", "preference"),
+        (r"i hate (.+)", "preference"),
+        (r"i work (?:at|on|with) (.+)", "work"),
+        (r"i(?:'m| am) from (.+)", "location"),
+        (r"i live in (.+)", "location"),
     ]
-    for pattern in patterns:
-        match = re.search(pattern, user_msg.lower())
+    for pattern, category in patterns:
+        match = re.search(pattern, msg.lower())
         if match:
-            fact = match.group(1).strip().rstrip(".")
-            category = "preference" if any(w in pattern for w in ["prefer","like","hate"]) else \
-                       "identity" if "name" in pattern else "general"
-            save_fact(fact, category)
+            save_fact(match.group(1).strip().rstrip("."), category)
             break
 
-def _build_messages(user_message):
-    memory_ctx = build_memory_context(user_message)
-    system = settings.SYSTEM_PROMPT
+def _build_messages(user_msg):
+    now = datetime.now().strftime("%A, %d %B %Y — %H:%M")
+    memory_ctx = build_memory_context(user_msg)
+    system = settings.SYSTEM_PROMPT + f"\n\nCurrent date/time: {now}"
     if memory_ctx:
-        system += f"\n\n--- MEMORY ---\n{memory_ctx[:800]}\n---"
+        system += f"\n\n--- MEMORY CONTEXT ---\n{memory_ctx[:600]}\n---"
     msgs = [{"role": "system", "content": system}]
     msgs += conversation_history[-MAX_HISTORY:]
     return msgs
 
-def _headers():
-    return {
-        "Authorization": f"Bearer {settings.GROQ_API_KEY}",
-        "Content-Type": "application/json"
-    }
-
+# ── Status ─────────────────────────────────────────────────────────────────────
 @agent_router.get("/status", response_model=StatusResponse)
 async def get_status():
     uptime = datetime.now() - _start_time
-    hours, rem = divmod(int(uptime.total_seconds()), 3600)
-    mins = rem // 60
+    h, r = divmod(int(uptime.total_seconds()), 3600)
+    m = r // 60
     return StatusResponse(
         status="online", agent=settings.AGENT_NAME,
-        owner=settings.OWNER_NAME, queue_depth=len(task_queue),
+        owner=settings.OWNER_NAME, model=settings.MODEL,
+        queue_depth=len(task_queue),
         history_turns=len(conversation_history),
-        uptime=f"{hours:02d}:{mins:02d}h", memory=get_stats()
+        uptime=f"{h:02d}:{m:02d}h", memory=get_stats()
     )
 
+# ── Chat ───────────────────────────────────────────────────────────────────────
 @agent_router.post("/chat")
 async def chat(req: ChatRequest):
     if not settings.GROQ_API_KEY:
         raise HTTPException(status_code=500, detail="GROQ_API_KEY not set in .env")
     conversation_history.append({"role": "user", "content": req.message})
     if req.stream:
-        return StreamingResponse(_stream_response(req.message), media_type="text/event-stream")
-    msgs = _build_messages(req.message)
-    async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.post(GROQ_URL, headers=_headers(), json={
-            "model": settings.MODEL,
-            "messages": msgs,
+        return StreamingResponse(_stream(req.message), media_type="text/event-stream")
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.post(GROQ_URL, headers=_headers(), json={
+            "model": settings.MODEL, "messages": _build_messages(req.message),
             "max_tokens": settings.MAX_TOKENS
         })
-    data = resp.json()
-    if "error" in data:
-        raise HTTPException(status_code=429, detail=data["error"]["message"])
-    reply = data["choices"][0]["message"]["content"]
+    d = r.json()
+    if "error" in d:
+        raise HTTPException(status_code=429, detail=d["error"]["message"])
+    reply = d["choices"][0]["message"]["content"]
     conversation_history.append({"role": "assistant", "content": reply})
     save_conversation(req.message, reply)
     _detect_facts(req.message)
     speak(reply)
     return ChatResponse(id=str(uuid.uuid4()), response=reply, timestamp=datetime.now().isoformat())
 
-async def _stream_response(user_message) -> AsyncGenerator[str, None]:
+async def _stream(user_msg) -> AsyncGenerator[str, None]:
     full = []
     try:
-        msgs = _build_messages(user_message)
-        async with httpx.AsyncClient(timeout=60) as client:
-            async with client.stream("POST", GROQ_URL, headers=_headers(), json={
-                "model": settings.MODEL,
-                "messages": msgs,
-                "max_tokens": settings.MAX_TOKENS,
-                "stream": True
-            }) as resp:
-                async for line in resp.aiter_lines():
+        async with httpx.AsyncClient(timeout=60) as c:
+            async with c.stream("POST", GROQ_URL, headers=_headers(), json={
+                "model": settings.MODEL, "messages": _build_messages(user_msg),
+                "max_tokens": settings.MAX_TOKENS, "stream": True
+            }) as r:
+                async for line in r.aiter_lines():
                     if not line.startswith("data: "):
                         continue
                     chunk = line[6:]
-                    if chunk == "[DONE]":
+                    if chunk.strip() == "[DONE]":
                         break
                     try:
-                        data = json.loads(chunk)
-                        text = data["choices"][0]["delta"].get("content", "")
+                        text = json.loads(chunk)["choices"][0]["delta"].get("content", "")
                         if text:
                             full.append(text)
                             yield f"data: {text}\n\n"
@@ -167,17 +165,17 @@ async def _stream_response(user_message) -> AsyncGenerator[str, None]:
                         continue
         reply = "".join(full)
         conversation_history.append({"role": "assistant", "content": reply})
-        save_conversation(user_message, reply)
-        _detect_facts(user_message)
+        save_conversation(user_msg, reply)
+        _detect_facts(user_msg)
         speak(reply)
         yield "data: [DONE]\n\n"
     except Exception as e:
         yield f"data: [ERROR] {str(e)}\n\n"
 
+# ── Memory endpoints ───────────────────────────────────────────────────────────
 @agent_router.post("/memory/fact")
 async def add_fact(req: FactRequest):
-    fact_id = save_fact(req.fact, req.category)
-    return {"id": fact_id, "fact": req.fact, "category": req.category}
+    return {"id": save_fact(req.fact, req.category), "fact": req.fact}
 
 @agent_router.get("/memory/facts")
 async def list_facts():
@@ -189,46 +187,45 @@ async def update_profile(req: ProfileRequest):
     return {"key": req.key, "value": req.value}
 
 @agent_router.get("/memory/profile")
-async def get_profile_data():
+async def get_profile_route():
     return {"profile": get_full_profile()}
 
 @agent_router.get("/memory/stats")
 async def memory_stats():
     return get_stats()
 
+# ── Voice control ──────────────────────────────────────────────────────────────
 @agent_router.post("/voice/mute")
-async def mute_voice():
-    import core.voice as v
-    v.VOICE_MUTED = True
+async def mute():
+    import core.voice as v; v.VOICE_MUTED = True
     return {"status": "muted"}
 
 @agent_router.post("/voice/unmute")
-async def unmute_voice():
-    import core.voice as v
-    v.VOICE_MUTED = False
+async def unmute():
+    import core.voice as v; v.VOICE_MUTED = False
     return {"status": "unmuted"}
 
+# ── Tasks ──────────────────────────────────────────────────────────────────────
 @agent_router.post("/task")
 async def create_task(req: TaskRequest):
     task = Task(str(uuid.uuid4())[:8], req.description)
     task_queue.append(task)
     asyncio.create_task(_run_task(task))
-    return {"id": task.id, "status": "queued", "description": req.description}
+    return {"id": task.id, "status": "queued"}
 
 async def _run_task(task):
     task.status = "running"
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.post(GROQ_URL, headers=_headers(), json={
+        async with httpx.AsyncClient(timeout=30) as c:
+            r = await c.post(GROQ_URL, headers=_headers(), json={
                 "model": settings.MODEL,
                 "messages": [
                     {"role": "system", "content": settings.SYSTEM_PROMPT},
-                    {"role": "user", "content": f"[BACKGROUND TASK] {task.description}"}
+                    {"role": "user", "content": f"[TASK] {task.description}"}
                 ],
                 "max_tokens": settings.MAX_TOKENS
             })
-        data = resp.json()
-        task.result = data["choices"][0]["message"]["content"]
+        task.result = r.json()["choices"][0]["message"]["content"]
         task.status = "done"
     except Exception as e:
         task.result = str(e)
@@ -242,11 +239,10 @@ async def _run_task(task):
 async def get_tasks():
     return {
         "queued": [{"id": t.id, "description": t.description, "status": t.status} for t in task_queue],
-        "completed": [{"id": t.id, "description": t.description, "status": t.status, "result": t.result}
-                      for t in completed_tasks[-10:]]
+        "completed": [{"id": t.id, "description": t.description, "status": t.status, "result": t.result} for t in completed_tasks[-10:]]
     }
 
 @agent_router.delete("/history")
 async def clear_history():
     conversation_history.clear()
-    return {"status": "history cleared"}
+    return {"status": "cleared"}
