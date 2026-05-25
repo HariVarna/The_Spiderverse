@@ -1,6 +1,5 @@
 """
-SPIDEY — Core Agent v3
-Groq via httpx | Memory | Voice | Web search ready
+SPIDEY — Core Agent v3 (Phase 3 — Web Search + Wake Word)
 """
 
 import uuid
@@ -23,26 +22,21 @@ from core.memory import (
     save_fact, get_all_facts,
     set_profile, get_full_profile, get_stats
 )
+from modules.search import search_web, should_search
 
 agent_router = APIRouter()
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 conversation_history = []
 MAX_HISTORY = 12
-
-class Task:
-    def __init__(self, tid, desc):
-        self.id = tid
-        self.description = desc
-        self.status = "queued"
-        self.created_at = datetime.now().isoformat()
-        self.result = None
-
 task_queue = deque()
 completed_tasks = []
 _start_time = datetime.now()
 
-# ── Pydantic models ────────────────────────────────────────────────────────────
+# Wake word state
+wake_listening = False
+wake_last_trigger = None
+
 class ChatRequest(BaseModel):
     message: str
     stream: bool = True
@@ -63,6 +57,10 @@ class ProfileRequest(BaseModel):
     key: str
     value: str
 
+class WakeTrigger(BaseModel):
+    triggered: bool
+    heard: str = ""
+
 class StatusResponse(BaseModel):
     status: str
     agent: str
@@ -72,8 +70,16 @@ class StatusResponse(BaseModel):
     history_turns: int
     uptime: str
     memory: dict
+    wake_listening: bool
 
-# ── Helpers ────────────────────────────────────────────────────────────────────
+class Task:
+    def __init__(self, tid, desc):
+        self.id = tid
+        self.description = desc
+        self.status = "queued"
+        self.created_at = datetime.now().isoformat()
+        self.result = None
+
 def _headers():
     return {"Authorization": f"Bearer {settings.GROQ_API_KEY}", "Content-Type": "application/json"}
 
@@ -94,17 +100,26 @@ def _detect_facts(msg):
             save_fact(match.group(1).strip().rstrip("."), category)
             break
 
-def _build_messages(user_msg):
+def _build_messages(user_msg, search_results=None):
     now = datetime.now().strftime("%A, %d %B %Y — %H:%M")
     memory_ctx = build_memory_context(user_msg)
     system = settings.SYSTEM_PROMPT + f"\n\nCurrent date/time: {now}"
     if memory_ctx:
-        system += f"\n\n--- MEMORY CONTEXT ---\n{memory_ctx[:600]}\n---"
+        system += f"\n\n--- MEMORY ---\n{memory_ctx[:500]}\n---"
+    if search_results:
+        system += f"\n\n--- WEB SEARCH RESULTS (use these to answer) ---\n{search_results}\n---"
     msgs = [{"role": "system", "content": system}]
     msgs += conversation_history[-MAX_HISTORY:]
     return msgs
 
-# ── Status ─────────────────────────────────────────────────────────────────────
+async def _do_search(message: str) -> str | None:
+    """Run web search if needed."""
+    if not should_search(message):
+        return None
+    loop = asyncio.get_event_loop()
+    results = await loop.run_in_executor(None, search_web, message)
+    return results
+
 @agent_router.get("/status", response_model=StatusResponse)
 async def get_status():
     uptime = datetime.now() - _start_time
@@ -115,20 +130,26 @@ async def get_status():
         owner=settings.OWNER_NAME, model=settings.MODEL,
         queue_depth=len(task_queue),
         history_turns=len(conversation_history),
-        uptime=f"{h:02d}:{m:02d}h", memory=get_stats()
+        uptime=f"{h:02d}:{m:02d}h",
+        memory=get_stats(),
+        wake_listening=wake_listening
     )
 
-# ── Chat ───────────────────────────────────────────────────────────────────────
 @agent_router.post("/chat")
 async def chat(req: ChatRequest):
     if not settings.GROQ_API_KEY:
         raise HTTPException(status_code=500, detail="GROQ_API_KEY not set in .env")
     conversation_history.append({"role": "user", "content": req.message})
+    search_results = await _do_search(req.message)
     if req.stream:
-        return StreamingResponse(_stream(req.message), media_type="text/event-stream")
+        return StreamingResponse(
+            _stream(req.message, search_results),
+            media_type="text/event-stream"
+        )
     async with httpx.AsyncClient(timeout=30) as c:
         r = await c.post(GROQ_URL, headers=_headers(), json={
-            "model": settings.MODEL, "messages": _build_messages(req.message),
+            "model": settings.MODEL,
+            "messages": _build_messages(req.message, search_results),
             "max_tokens": settings.MAX_TOKENS
         })
     d = r.json()
@@ -141,13 +162,21 @@ async def chat(req: ChatRequest):
     speak(reply)
     return ChatResponse(id=str(uuid.uuid4()), response=reply, timestamp=datetime.now().isoformat())
 
-async def _stream(user_msg) -> AsyncGenerator[str, None]:
+async def _stream(user_msg, search_results=None) -> AsyncGenerator[str, None]:
     full = []
     try:
+        # Signal search is happening
+        if search_results:
+            yield "data: 🔍 searching the web...\n\n"
+            await asyncio.sleep(0.1)
+            yield "data: \n\n"
+
         async with httpx.AsyncClient(timeout=60) as c:
             async with c.stream("POST", GROQ_URL, headers=_headers(), json={
-                "model": settings.MODEL, "messages": _build_messages(user_msg),
-                "max_tokens": settings.MAX_TOKENS, "stream": True
+                "model": settings.MODEL,
+                "messages": _build_messages(user_msg, search_results),
+                "max_tokens": settings.MAX_TOKENS,
+                "stream": True
             }) as r:
                 async for line in r.aiter_lines():
                     if not line.startswith("data: "):
@@ -163,6 +192,7 @@ async def _stream(user_msg) -> AsyncGenerator[str, None]:
                             await asyncio.sleep(0)
                     except Exception:
                         continue
+
         reply = "".join(full)
         conversation_history.append({"role": "assistant", "content": reply})
         save_conversation(user_msg, reply)
@@ -171,6 +201,21 @@ async def _stream(user_msg) -> AsyncGenerator[str, None]:
         yield "data: [DONE]\n\n"
     except Exception as e:
         yield f"data: [ERROR] {str(e)}\n\n"
+
+# ── Wake word endpoint ─────────────────────────────────────────────────────────
+@agent_router.post("/wake/trigger")
+async def wake_trigger(req: WakeTrigger):
+    global wake_last_trigger
+    wake_last_trigger = datetime.now().isoformat()
+    # Auto-send a greeting when wake word fires
+    greeting = "Yeah boss, I'm here. What do you need?"
+    speak(greeting)
+    conversation_history.append({"role": "assistant", "content": greeting})
+    return {"status": "triggered", "response": greeting}
+
+@agent_router.get("/wake/status")
+async def wake_status():
+    return {"listening": wake_listening, "last_trigger": wake_last_trigger}
 
 # ── Memory endpoints ───────────────────────────────────────────────────────────
 @agent_router.post("/memory/fact")
@@ -216,13 +261,11 @@ async def create_task(req: TaskRequest):
 async def _run_task(task):
     task.status = "running"
     try:
+        search_results = await _do_search(task.description)
         async with httpx.AsyncClient(timeout=30) as c:
             r = await c.post(GROQ_URL, headers=_headers(), json={
                 "model": settings.MODEL,
-                "messages": [
-                    {"role": "system", "content": settings.SYSTEM_PROMPT},
-                    {"role": "user", "content": f"[TASK] {task.description}"}
-                ],
+                "messages": _build_messages(task.description, search_results),
                 "max_tokens": settings.MAX_TOKENS
             })
         task.result = r.json()["choices"][0]["message"]["content"]
@@ -239,7 +282,8 @@ async def _run_task(task):
 async def get_tasks():
     return {
         "queued": [{"id": t.id, "description": t.description, "status": t.status} for t in task_queue],
-        "completed": [{"id": t.id, "description": t.description, "status": t.status, "result": t.result} for t in completed_tasks[-10:]]
+        "completed": [{"id": t.id, "description": t.description, "status": t.status, "result": t.result}
+                      for t in completed_tasks[-10:]]
     }
 
 @agent_router.delete("/history")
