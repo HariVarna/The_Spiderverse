@@ -1,5 +1,6 @@
 """
-SPIDEY — Core Agent v3 (Phase 3 — Web Search + Wake Word)
+SPIDEY — Core Agent v5
+Groq | Memory | Voice | Web Search | Files | Apps | Notion
 """
 
 import uuid
@@ -23,6 +24,9 @@ from core.memory import (
     set_profile, get_full_profile, get_stats
 )
 from modules.search import search_web, should_search
+from modules.files import search_files, open_file, list_folder, read_file
+from modules.apps import open_app, open_url, set_volume, get_available_apps
+from modules.notion_api import search_notion, list_databases
 
 agent_router = APIRouter()
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -32,9 +36,6 @@ MAX_HISTORY = 12
 task_queue = deque()
 completed_tasks = []
 _start_time = datetime.now()
-
-# Wake word state
-wake_listening = False
 wake_last_trigger = None
 
 class ChatRequest(BaseModel):
@@ -100,25 +101,66 @@ def _detect_facts(msg):
             save_fact(match.group(1).strip().rstrip("."), category)
             break
 
-def _build_messages(user_msg, search_results=None):
+def _detect_action(msg: str) -> str | None:
+    """Detect if message is a direct action command."""
+    msg_lower = msg.lower().strip()
+
+    # Open app
+    open_app_patterns = [
+        r"open (.+)", r"launch (.+)", r"start (.+)",
+        r"go to (.+)", r"show me (.+)"
+    ]
+    for pattern in open_app_patterns:
+        match = re.search(pattern, msg_lower)
+        if match:
+            target = match.group(1).strip()
+            # Check if it's a known app
+            from modules.apps import BROWSER_APPS, SYSTEM_APPS
+            for key in {**BROWSER_APPS, **SYSTEM_APPS}:
+                if key in target:
+                    return open_app(target)
+
+    # File search
+    if any(x in msg_lower for x in ["find file", "search file", "where is my", "find my"]):
+        query = re.sub(r"find file|search file|where is my|find my", "", msg_lower).strip()
+        return search_files(query)
+
+    # List folder
+    for folder in ["downloads", "documents", "desktop", "pictures", "music"]:
+        if f"list {folder}" in msg_lower or f"show {folder}" in msg_lower or f"what's in {folder}" in msg_lower:
+            return list_folder(folder)
+
+    # Volume
+    vol_match = re.search(r"(?:set|volume|turn).*?(\d+)%?", msg_lower)
+    if vol_match and "volume" in msg_lower:
+        return set_volume(int(vol_match.group(1)))
+
+    # Notion search
+    if "notion" in msg_lower and any(x in msg_lower for x in ["find", "search", "show", "list"]):
+        query = re.sub(r"notion|find|search|show|list|in|my", "", msg_lower).strip()
+        return search_notion(query) if query else list_databases()
+
+    return None
+
+def _build_messages(user_msg, search_results=None, action_result=None):
     now = datetime.now().strftime("%A, %d %B %Y — %H:%M")
     memory_ctx = build_memory_context(user_msg)
     system = settings.SYSTEM_PROMPT + f"\n\nCurrent date/time: {now}"
     if memory_ctx:
         system += f"\n\n--- MEMORY ---\n{memory_ctx[:500]}\n---"
     if search_results:
-        system += f"\n\n--- WEB SEARCH RESULTS (use these to answer) ---\n{search_results}\n---"
+        system += f"\n\n--- WEB SEARCH RESULTS ---\n{search_results}\n---"
+    if action_result:
+        system += f"\n\n--- ACTION PERFORMED ---\n{action_result}\nTell the user what was done naturally.\n---"
     msgs = [{"role": "system", "content": system}]
     msgs += conversation_history[-MAX_HISTORY:]
     return msgs
 
 async def _do_search(message: str) -> str | None:
-    """Run web search if needed."""
     if not should_search(message):
         return None
     loop = asyncio.get_event_loop()
-    results = await loop.run_in_executor(None, search_web, message)
-    return results
+    return await loop.run_in_executor(None, search_web, message)
 
 @agent_router.get("/status", response_model=StatusResponse)
 async def get_status():
@@ -131,8 +173,7 @@ async def get_status():
         queue_depth=len(task_queue),
         history_turns=len(conversation_history),
         uptime=f"{h:02d}:{m:02d}h",
-        memory=get_stats(),
-        wake_listening=wake_listening
+        memory=get_stats(), wake_listening=True
     )
 
 @agent_router.post("/chat")
@@ -140,16 +181,23 @@ async def chat(req: ChatRequest):
     if not settings.GROQ_API_KEY:
         raise HTTPException(status_code=500, detail="GROQ_API_KEY not set in .env")
     conversation_history.append({"role": "user", "content": req.message})
-    search_results = await _do_search(req.message)
+
+    # Check for direct actions first
+    action_result = _detect_action(req.message)
+    search_results = None
+    if not action_result:
+        search_results = await _do_search(req.message)
+
     if req.stream:
         return StreamingResponse(
-            _stream(req.message, search_results),
+            _stream(req.message, search_results, action_result),
             media_type="text/event-stream"
         )
+
     async with httpx.AsyncClient(timeout=30) as c:
         r = await c.post(GROQ_URL, headers=_headers(), json={
             "model": settings.MODEL,
-            "messages": _build_messages(req.message, search_results),
+            "messages": _build_messages(req.message, search_results, action_result),
             "max_tokens": settings.MAX_TOKENS
         })
     d = r.json()
@@ -162,19 +210,22 @@ async def chat(req: ChatRequest):
     speak(reply)
     return ChatResponse(id=str(uuid.uuid4()), response=reply, timestamp=datetime.now().isoformat())
 
-async def _stream(user_msg, search_results=None) -> AsyncGenerator[str, None]:
+async def _stream(user_msg, search_results=None, action_result=None) -> AsyncGenerator[str, None]:
     full = []
     try:
-        # Signal search is happening
         if search_results:
             yield "data: 🔍 searching the web...\n\n"
             await asyncio.sleep(0.1)
-            yield "data: \n\n"
+            yield "data:  \n\n"
+        if action_result:
+            yield "data: ⚡ executing action...\n\n"
+            await asyncio.sleep(0.1)
+            yield "data:  \n\n"
 
         async with httpx.AsyncClient(timeout=60) as c:
             async with c.stream("POST", GROQ_URL, headers=_headers(), json={
                 "model": settings.MODEL,
-                "messages": _build_messages(user_msg, search_results),
+                "messages": _build_messages(user_msg, search_results, action_result),
                 "max_tokens": settings.MAX_TOKENS,
                 "stream": True
             }) as r:
@@ -202,12 +253,36 @@ async def _stream(user_msg, search_results=None) -> AsyncGenerator[str, None]:
     except Exception as e:
         yield f"data: [ERROR] {str(e)}\n\n"
 
-# ── Wake word endpoint ─────────────────────────────────────────────────────────
+# ── Direct action endpoints ────────────────────────────────────────────────────
+@agent_router.get("/files/search")
+async def api_search_files(q: str):
+    return {"results": search_files(q)}
+
+@agent_router.get("/files/list")
+async def api_list_folder(folder: str = "downloads"):
+    return {"contents": list_folder(folder)}
+
+@agent_router.post("/apps/open")
+async def api_open_app(body: dict):
+    return {"result": open_app(body.get("app", ""))}
+
+@agent_router.get("/apps/list")
+async def api_list_apps():
+    return {"apps": get_available_apps()}
+
+@agent_router.get("/notion/search")
+async def api_notion_search(q: str):
+    return {"results": search_notion(q)}
+
+@agent_router.get("/notion/databases")
+async def api_notion_databases():
+    return {"databases": list_databases()}
+
+# ── Wake word ──────────────────────────────────────────────────────────────────
 @agent_router.post("/wake/trigger")
 async def wake_trigger(req: WakeTrigger):
     global wake_last_trigger
     wake_last_trigger = datetime.now().isoformat()
-    # Auto-send a greeting when wake word fires
     greeting = "Yeah boss, I'm here. What do you need?"
     speak(greeting)
     conversation_history.append({"role": "assistant", "content": greeting})
@@ -215,9 +290,9 @@ async def wake_trigger(req: WakeTrigger):
 
 @agent_router.get("/wake/status")
 async def wake_status():
-    return {"listening": wake_listening, "last_trigger": wake_last_trigger}
+    return {"listening": True, "last_trigger": wake_last_trigger}
 
-# ── Memory endpoints ───────────────────────────────────────────────────────────
+# ── Memory ─────────────────────────────────────────────────────────────────────
 @agent_router.post("/memory/fact")
 async def add_fact(req: FactRequest):
     return {"id": save_fact(req.fact, req.category), "fact": req.fact}
@@ -239,7 +314,7 @@ async def get_profile_route():
 async def memory_stats():
     return get_stats()
 
-# ── Voice control ──────────────────────────────────────────────────────────────
+# ── Voice ──────────────────────────────────────────────────────────────────────
 @agent_router.post("/voice/mute")
 async def mute():
     import core.voice as v; v.VOICE_MUTED = True
