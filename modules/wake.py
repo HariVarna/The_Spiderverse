@@ -21,7 +21,7 @@ def _listen_loop(callback):
         r = sr.Recognizer()
         r.energy_threshold = 300
         r.dynamic_energy_threshold = True
-        mic = sr.Microphone(device_index=1)  # ALC257 — card 1
+        mic = sr.Microphone()  # ALC257 — card 1
 
         print("[WAKE] Listening for 'Hey Spidey'...")
 

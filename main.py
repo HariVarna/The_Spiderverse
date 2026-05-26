@@ -1,7 +1,9 @@
 """
-SPIDEY — Main Server (Phase 3)
+SPIDEY — Main Server (Phase 4)
 """
 
+import os
+os.environ["PYTHONWARNINGS"] = "ignore"
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,7 +13,7 @@ from fastapi.responses import FileResponse
 from core.agent import agent_router
 from core.config import settings
 
-app = FastAPI(title="SPIDEY", version="3.0.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="SPIDEY", version="4.0.0", docs_url=None, redoc_url=None)
 
 app.add_middleware(
     CORSMiddleware,
@@ -29,18 +31,25 @@ async def root():
 
 @app.get("/health")
 async def health():
-    return {"status": "online", "agent": "SPIDEY", "version": "3.0.0"}
+    return {"status": "online", "agent": "SPIDEY", "version": "4.0.0"}
 
 if __name__ == "__main__":
     from core.voice import speak
-    speak("Spidey online. Web search active. What's the mission, boss?")
 
-    # Start wake word listener if SpeechRecognition available
+    # Start wake word listener
     try:
         from modules.wake import start_wake_listener
         start_wake_listener()
-        print("[SPIDEY] Wake word listener started — say 'Hey Spidey'")
+        print("[SPIDEY] Wake word listener active")
     except Exception as e:
-        print(f"[SPIDEY] Wake word not available: {e}")
+        print(f"[SPIDEY] Wake word unavailable: {e}")
 
+    # Start Telegram bot
+    try:
+        from modules.telegram_bot import start_telegram_bot
+        start_telegram_bot()
+    except Exception as e:
+        print(f"[SPIDEY] Telegram bot unavailable: {e}")
+
+    speak("Spidey online. Telegram bot active. All systems go, boss.")
     uvicorn.run("main:app", host=settings.HOST, port=settings.PORT, reload=False)
