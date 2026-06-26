@@ -1,118 +1,150 @@
 """
-SPIDEY — App Launcher Module (Phase 5)
-Open browser apps and system apps by command
+SPIDEY — App Launcher + Media Control (Phase 5)
+Opens browser apps, controls Spotify via playerctl
 """
 
 import subprocess
 import platform
 import os
+import re
 
 IS_LINUX = platform.system() == "Linux"
-IS_WINDOWS = platform.system() == "Windows"
 
-# ── Browser app URLs ───────────────────────────────────────────────────────────
 BROWSER_APPS = {
     "notion": "https://notion.so",
     "gmail": "https://mail.google.com",
     "mail": "https://mail.google.com",
     "spotify": "https://open.spotify.com",
-    "music": "https://open.spotify.com",
     "whatsapp": "https://web.whatsapp.com",
     "youtube": "https://youtube.com",
     "github": "https://github.com",
     "calendar": "https://calendar.google.com",
     "drive": "https://drive.google.com",
     "docs": "https://docs.google.com",
-    "sheets": "https://sheets.google.com",
     "meet": "https://meet.google.com",
     "twitter": "https://twitter.com",
     "reddit": "https://reddit.com",
-    "chatgpt": "https://chat.openai.com",
     "claude": "https://claude.ai",
 }
 
-# ── System apps ────────────────────────────────────────────────────────────────
 SYSTEM_APPS = {
-    "terminal": ["kitty"] if IS_LINUX else ["cmd"],
-    "files": ["dolphin"] if IS_LINUX else ["explorer"],
+    "terminal": ["kitty"],
+    "files": ["dolphin"],
     "vscode": ["code"],
     "cursor": ["cursor"],
-    "settings": ["systemsettings"] if IS_LINUX else ["ms-settings:"],
 }
 
-def open_app(app_name: str) -> str:
-    """Open an app by name — browser or system."""
-    name = app_name.lower().strip()
-
-    # Check browser apps first
-    for key, url in BROWSER_APPS.items():
-        if key in name or name in key:
-            try:
-                if IS_LINUX:
-                    subprocess.Popen(["xdg-open", url], stderr=subprocess.DEVNULL)
-                else:
-                    os.startfile(url)
-                return f"Opening {key.capitalize()} in browser..."
-            except Exception as e:
-                return f"[ERROR] Could not open {key}: {e}"
-
-    # Check system apps
-    for key, cmd in SYSTEM_APPS.items():
-        if key in name or name in key:
-            try:
-                subprocess.Popen(cmd, stderr=subprocess.DEVNULL)
-                return f"Opening {key}..."
-            except Exception as e:
-                return f"[ERROR] Could not open {key}: {e}"
-
-    # Try direct command
+# ── Playerctl media control ────────────────────────────────────────────────────
+def _playerctl(cmd: list) -> str:
     try:
-        subprocess.Popen([name], stderr=subprocess.DEVNULL)
-        return f"Launching {name}..."
-    except Exception:
-        return f"[NOT FOUND] Don't know how to open '{app_name}'. Available: {', '.join(list(BROWSER_APPS.keys())[:8])}..."
-
-def open_url(url: str) -> str:
-    """Open any URL in the browser."""
-    try:
-        if not url.startswith("http"):
-            url = "https://" + url
-        if IS_LINUX:
-            subprocess.Popen(["xdg-open", url], stderr=subprocess.DEVNULL)
-        else:
-            os.startfile(url)
-        return f"Opening {url}..."
+        result = subprocess.run(
+            ["playerctl"] + cmd,
+            capture_output=True, text=True, timeout=5
+        )
+        return result.stdout.strip()
+    except FileNotFoundError:
+        return "[ERROR] playerctl not installed. Run: sudo pacman -S playerctl"
     except Exception as e:
         return f"[ERROR] {e}"
 
+def play_pause() -> str:
+    _playerctl(["play-pause"])
+    status = _playerctl(["status"])
+    return f"Music {status.lower()}."
+
+def next_track() -> str:
+    _playerctl(["next"])
+    title = _playerctl(["metadata", "title"])
+    artist = _playerctl(["metadata", "artist"])
+    return f"Skipped. Now playing: {title} — {artist}" if title else "Skipped to next track."
+
+def prev_track() -> str:
+    _playerctl(["previous"])
+    title = _playerctl(["metadata", "title"])
+    return f"Going back. Now playing: {title}" if title else "Going to previous track."
+
+def stop_music() -> str:
+    _playerctl(["stop"])
+    return "Music stopped."
+
+def get_now_playing() -> str:
+    title = _playerctl(["metadata", "title"])
+    artist = _playerctl(["metadata", "artist"])
+    status = _playerctl(["status"])
+    if not title:
+        return "Nothing playing right now."
+    return f"Now playing: {title} — {artist} ({status})"
+
 def set_volume(level: int) -> str:
-    """Set system volume (0-100)."""
     level = max(0, min(100, level))
     try:
-        if IS_LINUX:
-            subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{level}%"],
-                         check=False, capture_output=True)
+        subprocess.run(
+            ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{level}%"],
+            check=False, capture_output=True
+        )
         return f"Volume set to {level}%"
     except Exception as e:
         return f"[ERROR] {e}"
 
-def take_screenshot() -> str:
-    """Take a screenshot and save to Downloads."""
-    from pathlib import Path
-    import time
-    path = Path.home() / "Downloads" / f"screenshot_{int(time.time())}.png"
+def play_song(song: str) -> str:
+    """Open Spotify in browser and search for the song."""
+    query = song.replace(" ", "%20")
+    url = f"https://open.spotify.com/search/{query}"
     try:
-        if IS_LINUX:
-            subprocess.run(["scrot", str(path)], check=False, capture_output=True)
-            if not path.exists():
-                subprocess.run(["import", "-window", "root", str(path)],
-                             check=False, capture_output=True)
-        return f"Screenshot saved to {path.name}"
+        subprocess.Popen(["xdg-open", url], stderr=subprocess.DEVNULL)
+        return f"Opened Spotify search for '{song}'. Click play on the song, boss."
+    except Exception as e:
+        return f"[ERROR] {e}"
+
+# ── App launcher ───────────────────────────────────────────────────────────────
+def open_app(app_name: str) -> str:
+    name = app_name.lower().strip()
+
+    # Media control commands
+    if any(x in name for x in ["pause", "stop music", "stop playing"]):
+        return play_pause()
+    if any(x in name for x in ["next song", "next track", "skip"]):
+        return next_track()
+    if any(x in name for x in ["previous", "prev song", "last song"]):
+        return prev_track()
+    if "now playing" in name or "what's playing" in name:
+        return get_now_playing()
+
+    # Browser apps
+    for key, url in BROWSER_APPS.items():
+        if key in name or name in key:
+            try:
+                subprocess.Popen(["xdg-open", url], stderr=subprocess.DEVNULL)
+                return f"Opening {key.capitalize()} in browser..."
+            except Exception as e:
+                return f"[ERROR] {e}"
+
+    # System apps
+    for key, cmd in SYSTEM_APPS.items():
+        if key in name:
+            try:
+                subprocess.Popen(cmd, stderr=subprocess.DEVNULL)
+                return f"Opening {key}..."
+            except Exception as e:
+                return f"[ERROR] {e}"
+
+    # Try direct launch
+    try:
+        subprocess.Popen([name], stderr=subprocess.DEVNULL)
+        return f"Launching {name}..."
+    except Exception:
+        return f"[NOT FOUND] Don't know how to open '{app_name}'."
+
+def open_url(url: str) -> str:
+    if not url.startswith("http"):
+        url = "https://" + url
+    try:
+        subprocess.Popen(["xdg-open", url], stderr=subprocess.DEVNULL)
+        return f"Opening {url}..."
     except Exception as e:
         return f"[ERROR] {e}"
 
 def get_available_apps() -> str:
-    """List all apps Spidey can open."""
     browser = ", ".join(BROWSER_APPS.keys())
-    system = ", ".join(SYSTEM_APPS.keys())
-    return f"Browser apps: {browser}\nSystem apps: {system}"
+    media = "play/pause, next, previous, stop, now playing, volume"
+    return f"Browser apps: {browser}\nMedia controls: {media}"

@@ -104,40 +104,56 @@ def _detect_facts(msg):
 def _detect_action(msg: str) -> str | None:
     """Detect if message is a direct action command."""
     msg_lower = msg.lower().strip()
+    from modules.apps import (play_pause, next_track, prev_track,
+                               stop_music, get_now_playing, play_song,
+                               set_volume, open_app, BROWSER_APPS)
 
-    # Open app
-    open_app_patterns = [
-        r"open (.+)", r"launch (.+)", r"start (.+)",
-        r"go to (.+)", r"show me (.+)"
-    ]
-    for pattern in open_app_patterns:
-        match = re.search(pattern, msg_lower)
-        if match:
-            target = match.group(1).strip()
-            # Check if it's a known app
-            from modules.apps import BROWSER_APPS, SYSTEM_APPS
-            for key in {**BROWSER_APPS, **SYSTEM_APPS}:
-                if key in target:
-                    return open_app(target)
+    # Music control
+    if any(x in msg_lower for x in ["pause music", "pause song", "pause spotify", "stop music", "stop song"]):
+        return play_pause()
+    if any(x in msg_lower for x in ["next song", "next track", "skip song", "skip track"]):
+        return next_track()
+    if any(x in msg_lower for x in ["previous song", "prev song", "last song", "go back"]):
+        return prev_track()
+    if any(x in msg_lower for x in ["what's playing", "now playing", "current song", "what song"]):
+        return get_now_playing()
 
-    # File search
-    if any(x in msg_lower for x in ["find file", "search file", "where is my", "find my"]):
-        query = re.sub(r"find file|search file|where is my|find my", "", msg_lower).strip()
-        return search_files(query)
-
-    # List folder
-    for folder in ["downloads", "documents", "desktop", "pictures", "music"]:
-        if f"list {folder}" in msg_lower or f"show {folder}" in msg_lower or f"what's in {folder}" in msg_lower:
-            return list_folder(folder)
+    # Play specific song
+    play_match = re.search(r"play (.+?)(?:\s+on spotify|\s+in spotify|$)", msg_lower)
+    if play_match and any(x in msg_lower for x in ["play", "song", "music", "spotify"]):
+        song = play_match.group(1).strip()
+        if song and len(song) > 1:
+            return play_song(song)
 
     # Volume
     vol_match = re.search(r"(?:set|volume|turn).*?(\d+)%?", msg_lower)
     if vol_match and "volume" in msg_lower:
         return set_volume(int(vol_match.group(1)))
 
-    # Notion search
+    # Open app
+    open_match = re.search(r"(?:open|launch|start|go to) (.+)", msg_lower)
+    if open_match:
+        target = open_match.group(1).strip()
+        for key in BROWSER_APPS:
+            if key in target:
+                return open_app(target)
+
+    # File search
+    if any(x in msg_lower for x in ["find file", "search file", "where is my", "find my"]):
+        query = re.sub(r"find file|search file|where is my|find my", "", msg_lower).strip()
+        from modules.files import search_files
+        return search_files(query)
+
+    # List folder
+    for folder in ["downloads", "documents", "desktop", "pictures", "music"]:
+        if f"list {folder}" in msg_lower or f"show {folder}" in msg_lower or f"what's in {folder}" in msg_lower:
+            from modules.files import list_folder
+            return list_folder(folder)
+
+    # Notion
     if "notion" in msg_lower and any(x in msg_lower for x in ["find", "search", "show", "list"]):
         query = re.sub(r"notion|find|search|show|list|in|my", "", msg_lower).strip()
+        from modules.notion_api import search_notion, list_databases
         return search_notion(query) if query else list_databases()
 
     return None
