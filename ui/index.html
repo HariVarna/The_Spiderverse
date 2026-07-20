@@ -385,36 +385,6 @@ html, body {
   color: #fff;
 }
 
-/* Quick Action Pills */
-.quick-pills {
-  padding: 6px 16px;
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  background: var(--bg2);
-  border-top: 1px solid var(--glass-border);
-}
-
-.quick-pills::-webkit-scrollbar { height: 0; }
-
-.pill {
-  background: var(--bg3);
-  border: 1px solid var(--mute2);
-  color: var(--txt);
-  font-family: var(--mono);
-  font-size: 10px;
-  padding: 4px 10px;
-  border-radius: 3px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.pill:hover {
-  border-color: var(--red-glow);
-  color: #fff;
-}
-
 /* Input Zone */
 .input-zone {
   background: var(--bg2);
@@ -706,14 +676,6 @@ html, body {
       <div class="typing" id="typing">
         <span></span><span></span><span></span>
         <span style="margin-left:4px">processing query...</span>
-      </div>
-
-      <!-- Quick Action Pills -->
-      <div class="quick-pills">
-        <div class="pill" onclick="qcmd('search web for ')">[SEARCH WEB]</div>
-        <div class="pill" onclick="qcmd('what do you remember about me?')">[RECALL MEMORY]</div>
-        <div class="pill" onclick="qcmd('now playing on spotify')">[SPOTIFY CONTROL]</div>
-        <div class="pill" onclick="qcmd('what tasks are queued?')">[CHECK QUEUE]</div>
       </div>
 
       <!-- Prompt Input -->
