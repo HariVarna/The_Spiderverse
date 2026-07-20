@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SPIDEY</title>
+<link rel="manifest" href="/static/manifest.json">
+<meta name="theme-color" content="#080808">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -12,6 +13,15 @@
   --txt:#e0e0e0;--mute:#555;--mute2:#2a2a2a;
   --mono:'Courier New',Courier,monospace;
 }
+.login-modal-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.92);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;z-index:9999}
+.login-modal-overlay.active{display:flex}
+.login-box{background:var(--bg2);border:1px solid var(--red);border-radius:6px;padding:24px 30px;width:320px;display:flex;flex-direction:column;gap:14px;box-shadow:0 0 30px rgba(192,57,43,0.3)}
+.login-title{font-size:14px;letter-spacing:3px;color:var(--red2);text-align:center}
+.login-input{background:var(--bg3);border:1px solid var(--dim);padding:10px 12px;color:var(--txt);font-family:var(--mono);font-size:13px;border-radius:3px;outline:none}
+.login-input:focus{border-color:var(--red2)}
+.login-btn{background:var(--red);color:#fff;border:none;padding:10px;font-family:var(--mono);font-weight:bold;letter-spacing:2px;cursor:pointer;border-radius:3px}
+.login-btn:hover{background:var(--red2)}
+.login-err{color:var(--red2);font-size:10px;text-align:center;display:none}
 html,body{height:100%;background:var(--bg);color:var(--txt);font-family:var(--mono);font-size:13px;overflow:hidden}
 .layout{display:grid;grid-template-rows:42px 1fr 28px;grid-template-columns:200px 1fr;height:100vh}
 .topbar{grid-column:1/-1;background:var(--bg2);border-bottom:1px solid var(--dim);padding:0 16px;display:flex;align-items:center;gap:10px}
@@ -227,8 +237,63 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:var(--mo
 
 </div>
 
+<!-- Login Overlay Modal -->
+<div class="login-modal-overlay" id="login-overlay">
+  <div class="login-box">
+    <div class="login-title">🕷 ARACHNOS AUTH</div>
+    <div style="font-size:10px;color:var(--mute);text-align:center">enter passcode to connect</div>
+    <input type="password" id="login-pass" class="login-input" placeholder="Passcode..." onkeydown="if(event.key==='Enter')doLogin()">
+    <div class="login-err" id="login-err">invalid passcode</div>
+    <button class="login-btn" onclick="doLogin()">AUTHENTICATE</button>
+  </div>
+</div>
+
 <script>
 const API = window.location.origin + '/api';
+let authToken = localStorage.getItem('spidey_token') || '';
+
+async function authFetch(url, options = {}) {
+  options.headers = options.headers || {};
+  if (authToken) {
+    options.headers['Authorization'] = `Bearer ${authToken}`;
+  }
+  const res = await fetch(url, options);
+  if (res.status === 401) {
+    localStorage.removeItem('spidey_token');
+    authToken = '';
+    showLoginModal();
+  }
+  return res;
+}
+
+async function doLogin() {
+  const pass = document.getElementById('login-pass').value;
+  const err = document.getElementById('login-err');
+  try {
+    const res = await fetch(`${API}/auth/login`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({password: pass})
+    });
+    const d = await res.json();
+    if (res.ok && d.token) {
+      authToken = d.token;
+      localStorage.setItem('spidey_token', authToken);
+      document.getElementById('login-overlay').classList.remove('active');
+      err.style.display = 'none';
+      updateStatus();
+    } else {
+      err.style.display = 'block';
+    }
+  } catch(e) {
+    err.style.display = 'block';
+  }
+}
+
+function showLoginModal() {
+  document.getElementById('login-overlay').classList.add('active');
+  document.getElementById('login-pass').focus();
+}
 
 // ── Panel switching ────────────────────────────────────────────────────────────
 function sw(name, el) {
@@ -270,6 +335,16 @@ function addSys(text) {
   log.scrollTop = log.scrollHeight;
 }
 
+function speakBrowser(text) {
+  if (!voiceOn || !('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const clean = text.replace(/[*#`_]/g, '');
+  const u = new SpeechSynthesisUtterance(clean);
+  u.rate = 1.0;
+  u.pitch = 1.0;
+  window.speechSynthesis.speak(u);
+}
+
 async function send(override) {
   const input = document.getElementById('cmd-input');
   const msg = override || input.value.trim();
@@ -279,14 +354,14 @@ async function send(override) {
   document.getElementById('typing').classList.add('show');
   const bubble = addMsg('SPIDEY', '');
   try {
-    const res = await fetch(`${API}/chat`, {
+    const res = await authFetch(`${API}/chat`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({message: msg, stream: true})
     });
     if (!res.ok) {
       const e = await res.json();
-      bubble.textContent = `[ERROR] ${e.detail}`;
+      bubble.textContent = `[ERROR] ${e.detail || 'Unauthorized'}`;
       document.getElementById('typing').classList.remove('show');
       return;
     }
@@ -306,6 +381,7 @@ async function send(override) {
         document.getElementById('chat-log').scrollTop = document.getElementById('chat-log').scrollHeight;
       }
     }
+    if (full) speakBrowser(full);
   } catch(e) {
     bubble.textContent = '[ERROR] Cannot reach SPIDEY. Is the server running?';
   }
@@ -314,7 +390,7 @@ async function send(override) {
 }
 
 async function clearSession() {
-  await fetch(`${API}/history`, {method:'DELETE'});
+  await authFetch(`${API}/history`, {method:'DELETE'});
   document.getElementById('chat-log').innerHTML = '';
   addSys('session cleared');
 }
@@ -325,9 +401,9 @@ async function loadMemory() {
   body.innerHTML = '<div class="mem-empty">loading...</div>';
   try {
     const [factsRes, profileRes, statsRes] = await Promise.all([
-      fetch(`${API}/memory/facts`),
-      fetch(`${API}/memory/profile`),
-      fetch(`${API}/memory/stats`)
+      authFetch(`${API}/memory/facts`),
+      authFetch(`${API}/memory/profile`),
+      authFetch(`${API}/memory/stats`)
     ]);
     const facts = (await factsRes.json()).facts || [];
     const profile = (await profileRes.json()).profile || {};
@@ -392,7 +468,7 @@ async function addFact() {
   const input = document.getElementById('fact-input');
   const fact = input.value.trim();
   if (!fact) return;
-  await fetch(`${API}/memory/fact`, {
+  await authFetch(`${API}/memory/fact`, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({fact, category: 'manual'})
@@ -404,10 +480,10 @@ async function addFact() {
 // ── Tasks ──────────────────────────────────────────────────────────────────────
 async function loadTasks() {
   try {
-    const res = await fetch(`${API}/tasks`);
+    const res = await authFetch(`${API}/tasks`);
     const data = await res.json();
     const list = document.getElementById('task-list');
-    const all = [...data.queued, ...data.completed];
+    const all = [...(data.queued || []), ...(data.completed || [])];
     if (!all.length) { list.innerHTML = '<div class="mem-empty">no tasks. queue is clear.</div>'; return; }
     list.innerHTML = all.map(t => `
       <div class="task-item">
@@ -421,7 +497,11 @@ async function loadTasks() {
 // ── Status ─────────────────────────────────────────────────────────────────────
 async function updateStatus() {
   try {
-    const d = await (await fetch(`${API}/status`)).json();
+    const res = await fetch(`${API}/status`);
+    const d = await res.json();
+    if (d.requires_auth && !authToken) {
+      showLoginModal();
+    }
     document.getElementById('tb-uptime').textContent = d.uptime;
     document.getElementById('tb-mem').textContent = `${d.memory.conversations} memories`;
     document.getElementById('sb-mem').textContent = d.memory.conversations;
@@ -442,7 +522,7 @@ let voiceOn = true;
 async function toggleVoice() {
   voiceOn = !voiceOn;
   const btn = document.getElementById('voice-btn');
-  await fetch(`${API}/voice/${voiceOn ? 'unmute' : 'mute'}`, {method:'POST'});
+  await authFetch(`${API}/voice/${voiceOn ? 'unmute' : 'mute'}`, {method:'POST'});
   btn.textContent = voiceOn ? '🔊 VOICE ON' : '🔇 VOICE OFF';
   btn.className = voiceOn ? 'voice-btn' : 'voice-btn off';
 }
@@ -476,6 +556,11 @@ document.addEventListener('keydown', e => {
   if (e.ctrlKey && e.key === '4') sw('tasks', document.querySelectorAll('.sb-item')[3]);
   if (e.key === 'Enter' && document.activeElement === document.getElementById('cmd-input')) send();
 });
+
+// PWA Service Worker
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/static/sw.js').catch(()=>{});
+}
 
 document.getElementById('cmd-input').focus();
 updateStatus();

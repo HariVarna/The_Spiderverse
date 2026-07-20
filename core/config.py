@@ -18,6 +18,9 @@ class Settings:
     MAX_TOKENS = 1024
     HOST = os.getenv("HOST", "0.0.0.0")
     PORT = int(os.getenv("PORT", 8747))
+    DATABASE_URL = os.getenv("DATABASE_URL", "")
+    WEB_PASSWORD = os.getenv("WEB_PASSWORD", "spidey123")
+    SECRET_KEY = os.getenv("SECRET_KEY", "arachnos-super-secret-key-2026")
     BASE_DIR = Path(__file__).parent.parent
     DATA_DIR = BASE_DIR / "data"
     LOGS_DIR = BASE_DIR / "logs"

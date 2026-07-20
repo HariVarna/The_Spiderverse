@@ -1,7 +1,6 @@
 """
-SPIDEY — Memory System (Phase 2)
-Persistent memory using SQLite + simple vector similarity (no Rust deps)
-Works on Python 3.14+
+SPIDEY — Memory System (Phase 5 — Cloud Sync)
+Supports both local SQLite and Cloud PostgreSQL / Supabase
 """
 
 import json
@@ -9,50 +8,138 @@ import math
 import sqlite3
 import hashlib
 import re
+import os
 from datetime import datetime
 from pathlib import Path
+from typing import List, Dict, Any
 
 from core.config import settings
 
-# ── Paths ──────────────────────────────────────────────────────────────────────
+# ── Database Driver Detection ──────────────────────────────────────────────────
+USE_POSTGRES = False
+psycopg2 = None
+
+if settings.DATABASE_URL and (settings.DATABASE_URL.startswith("postgres://") or settings.DATABASE_URL.startswith("postgresql://")):
+    try:
+        import psycopg2
+        import psycopg2.extras
+        USE_POSTGRES = True
+        # Render / Heroku compatibility fix for postgres:// scheme
+        if settings.DATABASE_URL.startswith("postgres://"):
+            settings.DATABASE_URL = settings.DATABASE_URL.replace("postgres://", "postgresql://", 1)
+        print("[MEMORY] Using Cloud PostgreSQL Database for Cross-Device Sync")
+    except ImportError:
+        print("[MEMORY] PostgreSQL URL set but psycopg2-binary not installed. Falling back to local SQLite.")
+
 DATA_DIR = settings.BASE_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 MEMORY_DB = DATA_DIR / "memory.db"
 
-# ── DB setup ───────────────────────────────────────────────────────────────────
-def _get_conn():
-    conn = sqlite3.connect(MEMORY_DB)
-    conn.row_factory = sqlite3.Row
-    return conn
+class DBConnection:
+    def __init__(self):
+        self.is_postgres = USE_POSTGRES
+
+    def get_conn(self):
+        if self.is_postgres:
+            return psycopg2.connect(settings.DATABASE_URL)
+        else:
+            conn = sqlite3.connect(MEMORY_DB)
+            conn.row_factory = sqlite3.Row
+            return conn
+
+    def execute(self, query: str, params: tuple = ()):
+        conn = self.get_conn()
+        try:
+            if self.is_postgres:
+                # Convert ? to %s for postgres
+                pg_query = query.replace("?", "%s")
+                with conn.cursor(cursor_factory=psycopg2.extras.DictCursor) as cur:
+                    cur.execute(pg_query, params)
+                    conn.commit()
+            else:
+                conn.execute(query, params)
+                conn.commit()
+        finally:
+            conn.close()
+
+    def fetchall(self, query: str, params: tuple = ()) -> List[Dict[str, Any]]:
+        conn = self.get_conn()
+        try:
+            if self.is_postgres:
+                pg_query = query.replace("?", "%s")
+                with conn.cursor(cursor_factory=psycopg2.extras.DictCursor) as cur:
+                    cur.execute(pg_query, params)
+                    rows = cur.fetchall()
+                    return [dict(row) for row in rows]
+            else:
+                cur = conn.execute(query, params)
+                rows = cur.fetchall()
+                return [dict(row) for row in rows]
+        finally:
+            conn.close()
+
+    def fetchone(self, query: str, params: tuple = ()) -> Dict[str, Any] | None:
+        rows = self.fetchall(query, params)
+        return rows[0] if rows else None
+
+db = DBConnection()
 
 def _init_db():
-    conn = _get_conn()
-    conn.executescript("""
-        CREATE TABLE IF NOT EXISTS conversations (
-            id TEXT PRIMARY KEY,
-            user_msg TEXT,
-            ai_msg TEXT,
-            combined TEXT,
-            created_at TEXT
-        );
-        CREATE TABLE IF NOT EXISTS facts (
-            id TEXT PRIMARY KEY,
-            fact TEXT,
-            category TEXT,
-            created_at TEXT
-        );
-        CREATE TABLE IF NOT EXISTS profile (
-            key TEXT PRIMARY KEY,
-            value TEXT,
-            updated_at TEXT
-        );
-    """)
-    conn.commit()
-    conn.close()
+    if USE_POSTGRES:
+        conn = db.get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS conversations (
+                        id TEXT PRIMARY KEY,
+                        user_msg TEXT,
+                        ai_msg TEXT,
+                        combined TEXT,
+                        created_at TEXT
+                    );
+                    CREATE TABLE IF NOT EXISTS facts (
+                        id TEXT PRIMARY KEY,
+                        fact TEXT,
+                        category TEXT,
+                        created_at TEXT
+                    );
+                    CREATE TABLE IF NOT EXISTS profile (
+                        key TEXT PRIMARY KEY,
+                        value TEXT,
+                        updated_at TEXT
+                    );
+                """)
+                conn.commit()
+        finally:
+            conn.close()
+    else:
+        conn = sqlite3.connect(MEMORY_DB)
+        conn.executescript("""
+            CREATE TABLE IF NOT EXISTS conversations (
+                id TEXT PRIMARY KEY,
+                user_msg TEXT,
+                ai_msg TEXT,
+                combined TEXT,
+                created_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS facts (
+                id TEXT PRIMARY KEY,
+                fact TEXT,
+                category TEXT,
+                created_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS profile (
+                key TEXT PRIMARY KEY,
+                value TEXT,
+                updated_at TEXT
+            );
+        """)
+        conn.commit()
+        conn.close()
 
 _init_db()
 
-# ── Simple keyword similarity (no ML deps needed) ──────────────────────────────
+# ── Simple keyword similarity ──────────────────────────────────────────────────
 def _tokenize(text: str) -> set:
     return set(re.findall(r'\b\w+\b', text.lower()))
 
@@ -62,27 +149,23 @@ def _similarity(a: str, b: str) -> float:
         return 0.0
     intersection = len(ta & tb)
     union = len(ta | tb)
-    return intersection / union  # Jaccard similarity
+    return intersection / union
 
 # ── Conversation memory ────────────────────────────────────────────────────────
 def save_conversation(user_msg: str, ai_msg: str):
     ts = datetime.now().isoformat()
     doc_id = hashlib.md5(f"{ts}{user_msg}".encode()).hexdigest()
     combined = f"User: {user_msg}\nSpidey: {ai_msg}"
-    conn = _get_conn()
-    conn.execute(
-        "INSERT OR IGNORE INTO conversations (id, user_msg, ai_msg, combined, created_at) VALUES (?,?,?,?,?)",
-        (doc_id, user_msg, ai_msg, combined, ts)
-    )
-    conn.commit()
-    conn.close()
+    
+    if USE_POSTGRES:
+        query = "INSERT INTO conversations (id, user_msg, ai_msg, combined, created_at) VALUES (?,?,?,?,?) ON CONFLICT (id) DO NOTHING"
+    else:
+        query = "INSERT OR IGNORE INTO conversations (id, user_msg, ai_msg, combined, created_at) VALUES (?,?,?,?,?)"
+    
+    db.execute(query, (doc_id, user_msg, ai_msg, combined, ts))
 
 def recall_relevant(query: str, n: int = 3) -> str:
-    conn = _get_conn()
-    rows = conn.execute(
-        "SELECT combined, created_at FROM conversations ORDER BY created_at DESC LIMIT 50"
-    ).fetchall()
-    conn.close()
+    rows = db.fetchall("SELECT combined, created_at FROM conversations ORDER BY created_at DESC LIMIT 50")
     if not rows:
         return ""
     scored = sorted(rows, key=lambda r: _similarity(query, r["combined"]), reverse=True)
@@ -93,19 +176,17 @@ def recall_relevant(query: str, n: int = 3) -> str:
 def save_fact(fact: str, category: str = "general") -> str:
     ts = datetime.now().isoformat()
     fact_id = hashlib.md5(f"{ts}{fact}".encode()).hexdigest()
-    conn = _get_conn()
-    conn.execute(
-        "INSERT OR IGNORE INTO facts (id, fact, category, created_at) VALUES (?,?,?,?)",
-        (fact_id, fact, category, ts)
-    )
-    conn.commit()
-    conn.close()
+    
+    if USE_POSTGRES:
+        query = "INSERT INTO facts (id, fact, category, created_at) VALUES (?,?,?,?) ON CONFLICT (id) DO NOTHING"
+    else:
+        query = "INSERT OR IGNORE INTO facts (id, fact, category, created_at) VALUES (?,?,?,?)"
+        
+    db.execute(query, (fact_id, fact, category, ts))
     return fact_id
 
-def recall_facts(query: str = None, n: int = 5) -> list[dict]:
-    conn = _get_conn()
-    rows = conn.execute("SELECT fact, category, created_at FROM facts ORDER BY created_at DESC").fetchall()
-    conn.close()
+def recall_facts(query: str = None, n: int = 5) -> List[Dict]:
+    rows = db.fetchall("SELECT fact, category, created_at FROM facts ORDER BY created_at DESC")
     if not rows:
         return []
     if query:
@@ -115,32 +196,25 @@ def recall_facts(query: str = None, n: int = 5) -> list[dict]:
         rows = rows[:n]
     return [{"fact": r["fact"], "category": r["category"], "timestamp": r["created_at"][:10]} for r in rows]
 
-def get_all_facts() -> list[dict]:
-    conn = _get_conn()
-    rows = conn.execute("SELECT fact, category, created_at FROM facts ORDER BY created_at DESC").fetchall()
-    conn.close()
+def get_all_facts() -> List[Dict]:
+    rows = db.fetchall("SELECT fact, category, created_at FROM facts ORDER BY created_at DESC")
     return [{"fact": r["fact"], "category": r["category"], "timestamp": r["created_at"][:10]} for r in rows]
 
 # ── Profile ────────────────────────────────────────────────────────────────────
 def set_profile(key: str, value: str):
-    conn = _get_conn()
-    conn.execute(
-        "INSERT OR REPLACE INTO profile (key, value, updated_at) VALUES (?,?,?)",
-        (key, value, datetime.now().isoformat())
-    )
-    conn.commit()
-    conn.close()
+    ts = datetime.now().isoformat()
+    if USE_POSTGRES:
+        query = "INSERT INTO profile (key, value, updated_at) VALUES (?,?,?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at"
+    else:
+        query = "INSERT OR REPLACE INTO profile (key, value, updated_at) VALUES (?,?,?)"
+    db.execute(query, (key, value, ts))
 
 def get_profile(key: str, default: str = "") -> str:
-    conn = _get_conn()
-    row = conn.execute("SELECT value FROM profile WHERE key=?", (key,)).fetchone()
-    conn.close()
+    row = db.fetchone("SELECT value FROM profile WHERE key=?", (key,))
     return row["value"] if row else default
 
-def get_full_profile() -> dict:
-    conn = _get_conn()
-    rows = conn.execute("SELECT key, value, updated_at FROM profile").fetchall()
-    conn.close()
+def get_full_profile() -> Dict:
+    rows = db.fetchall("SELECT key, value, updated_at FROM profile")
     return {r["key"]: {"value": r["value"], "updated": r["updated_at"][:10]} for r in rows}
 
 # ── Context builder ────────────────────────────────────────────────────────────
@@ -160,10 +234,12 @@ def build_memory_context(user_message: str) -> str:
     return "\n\n".join(parts)
 
 # ── Stats ──────────────────────────────────────────────────────────────────────
-def get_stats() -> dict:
-    conn = _get_conn()
-    convs = conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0]
-    facts = conn.execute("SELECT COUNT(*) FROM facts").fetchone()[0]
-    prof  = conn.execute("SELECT COUNT(*) FROM profile").fetchone()[0]
-    conn.close()
-    return {"conversations": convs, "facts": facts, "profile_keys": prof}
+def get_stats() -> Dict:
+    convs = db.fetchone("SELECT COUNT(*) as cnt FROM conversations")
+    facts = db.fetchone("SELECT COUNT(*) as cnt FROM facts")
+    prof = db.fetchone("SELECT COUNT(*) as cnt FROM profile")
+    return {
+        "conversations": convs["cnt"] if convs else 0,
+        "facts": facts["cnt"] if facts else 0,
+        "profile_keys": prof["cnt"] if prof else 0
+    }

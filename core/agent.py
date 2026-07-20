@@ -12,11 +12,12 @@ from collections import deque
 from typing import AsyncGenerator
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from core.config import settings
+from core.auth import require_auth, verify_password, create_access_token
 from core.voice import speak
 from core.memory import (
     save_conversation, build_memory_context,
@@ -72,6 +73,15 @@ class StatusResponse(BaseModel):
     uptime: str
     memory: dict
     wake_listening: bool
+    requires_auth: bool = bool(settings.WEB_PASSWORD)
+
+class LoginRequest(BaseModel):
+    password: str
+
+class LoginResponse(BaseModel):
+    token: str
+    status: str
+    owner: str
 
 class Task:
     def __init__(self, tid, desc):
@@ -178,6 +188,17 @@ async def _do_search(message: str) -> str | None:
     loop = asyncio.get_event_loop()
     return await loop.run_in_executor(None, search_web, message)
 
+@agent_router.post("/auth/login", response_model=LoginResponse)
+async def login(req: LoginRequest):
+    if not verify_password(req.password):
+        raise HTTPException(status_code=401, detail="Invalid password")
+    token = create_access_token({"sub": settings.OWNER_NAME})
+    return LoginResponse(token=token, status="authenticated", owner=settings.OWNER_NAME)
+
+@agent_router.get("/auth/check")
+async def check_auth(auth_user = Depends(require_auth)):
+    return {"authenticated": True, "owner": settings.OWNER_NAME}
+
 @agent_router.get("/status", response_model=StatusResponse)
 async def get_status():
     uptime = datetime.now() - _start_time
@@ -193,7 +214,7 @@ async def get_status():
     )
 
 @agent_router.post("/chat")
-async def chat(req: ChatRequest):
+async def chat(req: ChatRequest, auth_user = Depends(require_auth)):
     if not settings.GROQ_API_KEY:
         raise HTTPException(status_code=500, detail="GROQ_API_KEY not set in .env")
     conversation_history.append({"role": "user", "content": req.message})
@@ -271,27 +292,27 @@ async def _stream(user_msg, search_results=None, action_result=None) -> AsyncGen
 
 # ── Direct action endpoints ────────────────────────────────────────────────────
 @agent_router.get("/files/search")
-async def api_search_files(q: str):
+async def api_search_files(q: str, auth_user = Depends(require_auth)):
     return {"results": search_files(q)}
 
 @agent_router.get("/files/list")
-async def api_list_folder(folder: str = "downloads"):
+async def api_list_folder(folder: str = "downloads", auth_user = Depends(require_auth)):
     return {"contents": list_folder(folder)}
 
 @agent_router.post("/apps/open")
-async def api_open_app(body: dict):
+async def api_open_app(body: dict, auth_user = Depends(require_auth)):
     return {"result": open_app(body.get("app", ""))}
 
 @agent_router.get("/apps/list")
-async def api_list_apps():
+async def api_list_apps(auth_user = Depends(require_auth)):
     return {"apps": get_available_apps()}
 
 @agent_router.get("/notion/search")
-async def api_notion_search(q: str):
+async def api_notion_search(q: str, auth_user = Depends(require_auth)):
     return {"results": search_notion(q)}
 
 @agent_router.get("/notion/databases")
-async def api_notion_databases():
+async def api_notion_databases(auth_user = Depends(require_auth)):
     return {"databases": list_databases()}
 
 # ── Wake word ──────────────────────────────────────────────────────────────────
@@ -310,24 +331,24 @@ async def wake_status():
 
 # ── Memory ─────────────────────────────────────────────────────────────────────
 @agent_router.post("/memory/fact")
-async def add_fact(req: FactRequest):
+async def add_fact(req: FactRequest, auth_user = Depends(require_auth)):
     return {"id": save_fact(req.fact, req.category), "fact": req.fact}
 
 @agent_router.get("/memory/facts")
-async def list_facts():
+async def list_facts(auth_user = Depends(require_auth)):
     return {"facts": get_all_facts()}
 
 @agent_router.post("/memory/profile")
-async def update_profile(req: ProfileRequest):
+async def update_profile(req: ProfileRequest, auth_user = Depends(require_auth)):
     set_profile(req.key, req.value)
     return {"key": req.key, "value": req.value}
 
 @agent_router.get("/memory/profile")
-async def get_profile_route():
+async def get_profile_route(auth_user = Depends(require_auth)):
     return {"profile": get_full_profile()}
 
 @agent_router.get("/memory/stats")
-async def memory_stats():
+async def memory_stats(auth_user = Depends(require_auth)):
     return get_stats()
 
 # ── Voice ──────────────────────────────────────────────────────────────────────
@@ -343,7 +364,7 @@ async def unmute():
 
 # ── Tasks ──────────────────────────────────────────────────────────────────────
 @agent_router.post("/task")
-async def create_task(req: TaskRequest):
+async def create_task(req: TaskRequest, auth_user = Depends(require_auth)):
     task = Task(str(uuid.uuid4())[:8], req.description)
     task_queue.append(task)
     asyncio.create_task(_run_task(task))

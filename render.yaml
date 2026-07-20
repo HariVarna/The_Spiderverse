@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: arachnos-spidey
+    env: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py
+    envVars:
+      - key: PORT
+        value: 10000
+      - key: HOST
+        value: 0.0.0.0
+      - key: OWNER_NAME
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_USER_ID
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: WEB_PASSWORD
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
