@@ -2,246 +2,784 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>SPIDEY — Terminal Node</title>
 <link rel="manifest" href="/static/manifest.json">
-<meta name="theme-color" content="#080808">
+<meta name="theme-color" content="#050508">
+
+<!-- CDNs for Code & Markdown -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/atom-one-dark.min.css">
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
+
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-:root{
-  --bg:#080808;--bg2:#0f0f0f;--bg3:#141414;--dim:#1e1e1e;
-  --red:#c0392b;--red2:#e74c3c;--green:#2ecc71;
-  --txt:#e0e0e0;--mute:#555;--mute2:#2a2a2a;
-  --mono:'Courier New',Courier,monospace;
+
+:root {
+  --bg: #050508;
+  --bg2: #0a0b10;
+  --bg3: #10121a;
+  --glass-border: #1e2230;
+  --red: #c0392b;
+  --red-glow: #e74c3c;
+  --green: #2ecc71;
+  --cyan: #00f0ff;
+  --txt: #d4d4d4;
+  --mute: #556270;
+  --mute2: #242936;
+  --mono: 'Courier New', Courier, monospace;
 }
-.login-modal-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.92);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;z-index:9999}
-.login-modal-overlay.active{display:flex}
-.login-box{background:var(--bg2);border:1px solid var(--red);border-radius:6px;padding:24px 30px;width:320px;display:flex;flex-direction:column;gap:14px;box-shadow:0 0 30px rgba(192,57,43,0.3)}
-.login-title{font-size:14px;letter-spacing:3px;color:var(--red2);text-align:center}
-.login-input{background:var(--bg3);border:1px solid var(--dim);padding:10px 12px;color:var(--txt);font-family:var(--mono);font-size:13px;border-radius:3px;outline:none}
-.login-input:focus{border-color:var(--red2)}
-.login-btn{background:var(--red);color:#fff;border:none;padding:10px;font-family:var(--mono);font-weight:bold;letter-spacing:2px;cursor:pointer;border-radius:3px}
-.login-btn:hover{background:var(--red2)}
-.login-err{color:var(--red2);font-size:10px;text-align:center;display:none}
-html,body{height:100%;background:var(--bg);color:var(--txt);font-family:var(--mono);font-size:13px;overflow:hidden}
-.layout{display:grid;grid-template-rows:42px 1fr 28px;grid-template-columns:200px 1fr;height:100vh}
-.topbar{grid-column:1/-1;background:var(--bg2);border-bottom:1px solid var(--dim);padding:0 16px;display:flex;align-items:center;gap:10px}
-.tb-dot{width:9px;height:9px;border-radius:50%}
-.tb-dot.r{background:var(--red)}.tb-dot.y{background:#444}.tb-dot.g{background:var(--green)}
-.tb-title{font-size:13px;letter-spacing:3px;color:var(--txt);margin-left:6px}
-.tb-ver{font-size:10px;color:var(--mute);letter-spacing:2px}
-.tb-right{margin-left:auto;display:flex;align-items:center;gap:12px}
-.online-dot{width:7px;height:7px;border-radius:50%;background:var(--green)}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
-.online-dot{animation:pulse 2s infinite}
-.tb-stat{font-size:10px;color:var(--green);letter-spacing:1px}
-.tb-info{font-size:10px;color:var(--mute);letter-spacing:1px}
-.voice-btn{background:rgba(192,57,43,.2);border:1px solid var(--red);border-radius:3px;padding:3px 10px;color:var(--red2);font-family:var(--mono);font-size:10px;letter-spacing:1px;cursor:pointer}
-.voice-btn.off{background:var(--bg3);border-color:var(--dim);color:var(--mute)}
 
-.sidebar{background:var(--bg2);border-right:1px solid var(--dim);display:flex;flex-direction:column;overflow-y:auto}
-.sb-sec{padding:8px 0}
-.sb-lbl{font-size:9px;letter-spacing:3px;color:var(--mute);padding:0 14px 5px}
-.sb-item{padding:7px 14px;cursor:pointer;font-size:11px;color:var(--mute);display:flex;align-items:center;justify-content:space-between;border-left:2px solid transparent;transition:all .1s}
-.sb-item:hover{background:var(--bg3);color:var(--txt)}
-.sb-item.active{color:var(--red2);border-left-color:var(--red2);background:var(--bg3)}
-.sb-key{font-size:9px;color:var(--mute2)}
-.sb-div{height:1px;background:var(--mute2);margin:3px 14px}
-.sb-val{color:var(--txt);margin-left:4px}
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--txt);
+  font-family: var(--mono);
+  font-size: 13px;
+  overflow: hidden;
+}
 
-.main{display:flex;flex-direction:column;overflow:hidden}
-.panel{display:none;flex-direction:column;flex:1;overflow:hidden}
-.panel.active{display:flex}
+.layout {
+  display: grid;
+  grid-template-rows: 44px 1fr 26px;
+  grid-template-columns: 220px 1fr;
+  height: 100vh;
+}
 
-/* Chat */
-.chat-log{flex:1;overflow-y:auto;padding:16px 20px;display:flex;flex-direction:column;gap:10px}
-.chat-log::-webkit-scrollbar{width:3px}
-.chat-log::-webkit-scrollbar-thumb{background:var(--mute2)}
-.msg{display:flex;flex-direction:column;gap:3px}
-.msg-hdr{font-size:10px;letter-spacing:1px;display:flex;gap:8px;align-items:center}
-.who{color:var(--mute)}.who.sp{color:var(--red2)}.who.usr{color:var(--green)}
-.ts{font-size:9px;color:var(--mute2)}
-.msg-body{font-size:12px;line-height:1.7;padding-left:10px}
-.msg-body.sp{border-left:2px solid var(--red);color:#ccc}
-.msg-body.usr{border-left:2px solid var(--green);color:#aaa}
-.msg-body.sys{color:var(--mute);font-size:11px;font-style:italic;border-left:none;padding-left:0}
-.typing{display:none;align-items:center;gap:4px;padding:4px 20px}
-.typing.show{display:flex}
-.typing span{width:5px;height:5px;border-radius:50%;background:var(--red);opacity:.3}
-@keyframes blink{0%,100%{opacity:.3}50%{opacity:1}}
-.typing span:nth-child(1){animation:blink 1.2s .0s infinite}
-.typing span:nth-child(2){animation:blink 1.2s .2s infinite}
-.typing span:nth-child(3){animation:blink 1.2s .4s infinite}
-.typing-txt{font-size:10px;color:var(--mute);margin-left:4px}
-.input-zone{background:var(--bg2);border-top:1px solid var(--dim);padding:10px 16px;display:flex;gap:8px;align-items:center}
-.prompt-sym{color:var(--red);font-size:14px;flex-shrink:0}
-.cmd-input{flex:1;background:transparent;border:none;outline:none;color:var(--txt);font-family:var(--mono);font-size:13px;caret-color:var(--red)}
-.cmd-input::placeholder{color:var(--mute2)}
-.mic-btn{background:var(--bg3);border:1px solid var(--dim);border-radius:3px;padding:7px 10px;color:var(--mute);font-size:12px;cursor:pointer;transition:all .1s}
-.mic-btn.active{color:var(--red2);border-color:var(--red)}
-.exec-btn{background:var(--red);border:none;padding:7px 16px;color:#fff;font-family:var(--mono);font-size:11px;letter-spacing:2px;cursor:pointer;border-radius:3px}
-.exec-btn:hover{background:var(--red2)}
-.exec-btn:active{transform:scale(.97)}
+/* Header Topbar */
+.topbar {
+  grid-column: 1 / -1;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--glass-border);
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
 
-/* Memory panel */
-.panel-hdr{padding:12px 20px;border-bottom:1px solid var(--dim);display:flex;align-items:center;gap:10px}
-.panel-title{font-size:10px;letter-spacing:3px;color:var(--mute)}
-.btn-sm{background:none;border:1px solid var(--dim);color:var(--mute);font-family:var(--mono);font-size:10px;padding:3px 10px;cursor:pointer;border-radius:2px}
-.btn-sm:hover{border-color:var(--red);color:var(--red2)}
-.panel-body{flex:1;overflow-y:auto;padding:14px 20px;display:flex;flex-direction:column;gap:12px}
-.mem-section{display:flex;flex-direction:column;gap:6px}
-.mem-lbl{font-size:9px;letter-spacing:3px;color:var(--mute);margin-bottom:2px}
-.mem-item{background:var(--bg2);border:1px solid var(--dim);border-radius:3px;padding:8px 12px}
-.mem-cat{font-size:9px;color:var(--red2);letter-spacing:1px;margin-bottom:3px}
-.mem-text{font-size:11px;color:var(--txt)}
-.mem-date{font-size:9px;color:var(--mute);margin-top:3px}
-.mem-empty{font-size:11px;color:var(--mute);font-style:italic}
-.add-fact-row{display:flex;gap:8px;margin-top:4px}
-.fact-input{flex:1;background:var(--bg2);border:1px solid var(--dim);border-radius:3px;padding:6px 10px;color:var(--txt);font-family:var(--mono);font-size:11px;outline:none}
-.fact-input:focus{border-color:var(--red)}
-.profile-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.profile-item{background:var(--bg2);border:1px solid var(--dim);border-radius:3px;padding:8px 10px}
-.profile-key{font-size:9px;color:var(--mute);letter-spacing:1px;margin-bottom:2px}
-.profile-val{font-size:11px;color:var(--txt)}
+.mobile-menu-btn {
+  display: none;
+  background: none;
+  border: 1px solid var(--mute2);
+  color: var(--txt);
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 4px 8px;
+  cursor: pointer;
+  border-radius: 3px;
+}
 
-/* Modules panel */
-.mod-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--dim);margin:14px 20px;border-radius:4px;overflow:hidden}
-.mod-cell{background:var(--bg2);padding:12px 14px;cursor:pointer;transition:background .1s}
-.mod-cell:hover{background:var(--bg3)}
-.mod-cell.active-mod{background:rgba(192,57,43,.1);border-left:2px solid var(--red)}
-.mc-id{font-size:9px;letter-spacing:2px;color:var(--mute);margin-bottom:4px}
-.mc-name{font-size:12px;color:var(--txt)}
-.mc-status{font-size:9px;margin-top:3px}
-.mc-status.on{color:var(--green)}.mc-status.off{color:var(--mute)}
+.tb-title {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: var(--red-glow);
+}
 
-/* Tasks panel */
-.task-item{background:var(--bg2);border:1px solid var(--dim);border-radius:3px;padding:8px 12px}
-.ti-id{font-size:9px;color:var(--mute);letter-spacing:1px}
-.ti-desc{font-size:11px;color:var(--txt);margin:3px 0}
-.ti-status{font-size:9px}.ti-status.done{color:var(--green)}.ti-status.running{color:var(--red2)}.ti-status.queued{color:var(--mute)}
+.tb-badge {
+  font-family: var(--mono);
+  font-size: 9px;
+  background: rgba(231, 76, 60, 0.1);
+  border: 1px solid var(--red);
+  color: var(--red-glow);
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+
+.tb-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+/* Audio Frequency Visualizer */
+.voice-visualizer {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 14px;
+  padding: 0 6px;
+  background: #000;
+  border-radius: 3px;
+  border: 1px solid var(--mute2);
+}
+
+.v-bar {
+  width: 2px;
+  height: 3px;
+  background: var(--mute);
+  transition: height 0.1s ease;
+}
+
+.voice-visualizer.active .v-bar {
+  background: var(--red-glow);
+  animation: pulseBar 0.8s infinite ease-in-out alternate;
+}
+
+.voice-visualizer.active .v-bar:nth-child(1) { animation-delay: 0.1s; }
+.voice-visualizer.active .v-bar:nth-child(2) { animation-delay: 0.3s; }
+.voice-visualizer.active .v-bar:nth-child(3) { animation-delay: 0.2s; }
+.voice-visualizer.active .v-bar:nth-child(4) { animation-delay: 0.4s; }
+
+@keyframes pulseBar {
+  0% { height: 3px; }
+  100% { height: 14px; }
+}
+
+.voice-btn {
+  background: var(--bg3);
+  border: 1px solid var(--red);
+  border-radius: 3px;
+  padding: 4px 10px;
+  color: var(--red-glow);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.voice-btn:hover {
+  background: var(--red);
+  color: #fff;
+}
+
+.voice-btn.off {
+  background: var(--bg2);
+  border-color: var(--mute2);
+  color: var(--mute);
+}
+
+/* Sidebar */
+.sidebar {
+  background: var(--bg2);
+  border-right: 1px solid var(--glass-border);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  z-index: 10;
+}
+
+.sb-sec { padding: 10px 0; }
+.sb-lbl {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 2px;
+  color: var(--mute);
+  padding: 0 14px 6px;
+}
+
+.sb-item {
+  padding: 8px 14px;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--mute);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-left: 2px solid transparent;
+  transition: all 0.15s;
+}
+
+.sb-item:hover {
+  background: var(--bg3);
+  color: var(--txt);
+}
+
+.sb-item.active {
+  color: var(--red-glow);
+  border-left-color: var(--red-glow);
+  background: var(--bg3);
+}
+
+.sb-key {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--mute);
+}
+
+.sb-div {
+  height: 1px;
+  background: var(--mute2);
+  margin: 4px 14px;
+}
+
+.sb-val {
+  color: var(--txt);
+  font-family: var(--mono);
+  font-weight: bold;
+}
+
+/* Main Area */
+.main {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+.panel {
+  display: none;
+  flex-direction: column;
+  flex: 1;
+  overflow: hidden;
+}
+
+.panel.active { display: flex; }
+
+/* Chat Container */
+.chat-log {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.chat-log::-webkit-scrollbar { width: 4px; }
+.chat-log::-webkit-scrollbar-thumb { background: var(--mute2); }
+
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.msg-hdr {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.who { font-weight: bold; }
+.who.sp { color: var(--red-glow); }
+.who.usr { color: var(--green); }
+.ts { font-size: 9px; color: var(--mute); }
+
+.msg-body {
+  font-size: 12px;
+  line-height: 1.65;
+  padding: 8px 12px;
+  border-radius: 4px;
+  position: relative;
+  word-break: break-word;
+}
+
+.msg-body.sp {
+  background: var(--bg2);
+  border-left: 2px solid var(--red-glow);
+  color: #d4d4d4;
+}
+
+.msg-body.usr {
+  background: var(--bg3);
+  border-left: 2px solid var(--green);
+  color: #b4b4b4;
+}
+
+.msg-body.sys {
+  color: var(--mute);
+  font-family: var(--mono);
+  font-size: 11px;
+  background: transparent;
+  padding: 2px 0;
+  border-left: none;
+}
+
+/* Markdown Styling inside Messages */
+.msg-body p { margin-bottom: 6px; }
+.msg-body p:last-child { margin-bottom: 0; }
+.msg-body h1, .msg-body h2, .msg-body h3 {
+  font-family: var(--mono);
+  color: #fff;
+  margin: 10px 0 4px;
+}
+.msg-body ul, .msg-body ol { margin: 4px 0 4px 18px; }
+.msg-body li { margin-bottom: 3px; }
+.msg-body code:not(pre code) {
+  font-family: var(--mono);
+  font-size: 11px;
+  background: rgba(255,255,255,0.06);
+  color: #e74c3c;
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+/* Code Blocks with Copy Button */
+.code-block-wrapper {
+  position: relative;
+  margin: 8px 0;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--mute2);
+}
+
+.code-header {
+  background: #141620;
+  padding: 4px 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--mute);
+  border-bottom: 1px solid var(--mute2);
+}
+
+.copy-btn {
+  background: var(--bg3);
+  border: 1px solid var(--mute2);
+  color: var(--txt);
+  font-family: var(--mono);
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.copy-btn:hover {
+  border-color: var(--red-glow);
+  color: #fff;
+}
+
+.msg-body pre {
+  margin: 0;
+  padding: 10px;
+  background: #0d0e14 !important;
+  overflow-x: auto;
+}
+
+.msg-body pre code {
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* Message Actions Toolbar */
+.msg-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.act-btn {
+  background: var(--bg2);
+  border: 1px solid var(--mute2);
+  color: var(--mute);
+  font-family: var(--mono);
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.act-btn:hover {
+  border-color: var(--red-glow);
+  color: #fff;
+}
+
+/* Quick Action Pills */
+.quick-pills {
+  padding: 6px 16px;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  background: var(--bg2);
+  border-top: 1px solid var(--glass-border);
+}
+
+.quick-pills::-webkit-scrollbar { height: 0; }
+
+.pill {
+  background: var(--bg3);
+  border: 1px solid var(--mute2);
+  color: var(--txt);
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 4px 10px;
+  border-radius: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.pill:hover {
+  border-color: var(--red-glow);
+  color: #fff;
+}
+
+/* Input Zone */
+.input-zone {
+  background: var(--bg2);
+  border-top: 1px solid var(--glass-border);
+  padding: 10px 16px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.prompt-sym {
+  color: var(--red-glow);
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: bold;
+}
+
+.cmd-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #fff;
+  font-family: var(--mono);
+  font-size: 13px;
+  caret-color: var(--red-glow);
+}
+
+.cmd-input::placeholder { color: var(--mute); }
+
+.mic-btn, .exec-btn {
+  border-radius: 3px;
+  padding: 6px 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.mic-btn {
+  background: var(--bg3);
+  border: 1px solid var(--mute2);
+  color: var(--mute);
+}
+
+.mic-btn.active {
+  color: var(--red-glow);
+  border-color: var(--red-glow);
+}
+
+.exec-btn {
+  background: var(--red);
+  border: none;
+  color: #fff;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+.exec-btn:hover { background: var(--red-glow); }
+
+/* Typing Indicator */
+.typing {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 20px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--mute);
+}
+.typing.show { display: flex; }
+.typing span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--red-glow);
+  animation: blink 1.2s infinite ease-in-out;
+}
+.typing span:nth-child(1) { animation-delay: 0s; }
+.typing span:nth-child(2) { animation-delay: 0.2s; }
+.typing span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes blink { 0%,100%{opacity:.2} 50%{opacity:1} }
+
+/* Memory & Modules Panels */
+.panel-hdr {
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--glass-border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.panel-title {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: var(--red-glow);
+}
+
+.panel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.btn-sm {
+  background: var(--bg3);
+  border: 1px solid var(--mute2);
+  color: var(--txt);
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 4px 10px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.btn-sm:hover { border-color: var(--red-glow); color: #fff; }
+
+.mem-section { display: flex; flex-direction: column; gap: 6px; }
+.mem-lbl { font-family: var(--mono); font-size: 9px; letter-spacing: 2px; color: var(--mute); }
+.mem-item {
+  background: var(--bg2);
+  border: 1px solid var(--glass-border);
+  border-radius: 4px;
+  padding: 10px;
+}
+.mem-cat { font-family: var(--mono); font-size: 9px; color: var(--red-glow); margin-bottom: 3px; }
+.mem-text { font-size: 12px; color: var(--txt); }
+.mem-date { font-family: var(--mono); font-size: 9px; color: var(--mute); margin-top: 4px; }
+
+.profile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.profile-item {
+  background: var(--bg2);
+  border: 1px solid var(--glass-border);
+  border-radius: 4px;
+  padding: 8px 12px;
+}
+.profile-key { font-family: var(--mono); font-size: 9px; color: var(--mute); }
+.profile-val { font-size: 12px; color: #fff; font-weight: bold; margin-top: 2px; }
 
 /* Statusbar */
-.statusbar{grid-column:1/-1;background:var(--bg2);border-top:1px solid var(--dim);padding:0 16px;display:flex;align-items:center;gap:16px;font-size:10px;color:var(--mute)}
-.sb-s{display:flex;gap:5px}.sb-s .k{color:var(--mute2)}.sb-s .v{color:var(--txt)}.sb-s .v.g{color:var(--green)}.sb-s .v.r{color:var(--red2)}
+.statusbar {
+  grid-column: 1 / -1;
+  background: #020304;
+  border-top: 1px solid var(--mute2);
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--mute);
+}
+
+.sb-s { display: flex; gap: 6px; }
+.sb-s .v { color: var(--txt); }
+.sb-s .v.g { color: var(--green); }
+.sb-s .v.r { color: var(--red-glow); }
+
+/* Login Modal */
+.login-modal-overlay {
+  position: fixed;
+  top: 0; left: 0; width: 100%; height: 100%;
+  background: rgba(2, 3, 5, 0.95);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+.login-modal-overlay.active { display: flex; }
+.login-box {
+  background: var(--bg2);
+  border: 1px solid var(--red-glow);
+  border-radius: 6px;
+  padding: 24px;
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.login-title {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: bold;
+  letter-spacing: 3px;
+  color: var(--red-glow);
+  text-align: center;
+}
+.login-input {
+  background: var(--bg3);
+  border: 1px solid var(--mute2);
+  padding: 10px 12px;
+  color: #fff;
+  font-family: var(--mono);
+  font-size: 12px;
+  border-radius: 3px;
+  outline: none;
+}
+.login-input:focus { border-color: var(--red-glow); }
+.login-btn {
+  background: var(--red);
+  color: #fff;
+  border: none;
+  padding: 10px;
+  font-family: var(--mono);
+  font-weight: bold;
+  letter-spacing: 2px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+.login-btn:hover { background: var(--red-glow); }
+.login-err { color: var(--red-glow); font-size: 10px; text-align: center; display: none; }
+
+/* Responsive Mobile Layout */
+@media (max-width: 768px) {
+  .layout { grid-template-columns: 1fr; }
+  .sidebar {
+    position: fixed;
+    left: -240px;
+    top: 44px;
+    bottom: 26px;
+    width: 240px;
+    transition: left 0.25s ease;
+    box-shadow: 10px 0 20px rgba(0,0,0,0.8);
+  }
+  .sidebar.open { left: 0; }
+  .mobile-menu-btn { display: block; }
+}
 </style>
 </head>
 <body>
+
 <div class="layout">
+  
+  <!-- Topbar -->
+  <header class="topbar">
+    <button class="mobile-menu-btn" onclick="toggleSidebar()">[MENU]</button>
+    <div class="tb-title">[SPIDEY]</div>
+    <div class="tb-badge">v4.5 TERMINAL</div>
 
-<!-- Topbar -->
-<div class="topbar">
-  <div class="tb-dot r"></div><div class="tb-dot y"></div><div class="tb-dot g"></div>
-  <div class="tb-title">SPIDEY</div>
-  <div class="tb-ver">v3.0 — agent terminal</div>
-  <div class="tb-right">
-    <div class="online-dot"></div>
-    <span class="tb-stat" id="tb-status">ONLINE</span>
-    <span class="tb-info" id="tb-uptime">00:00h</span>
-    <span class="tb-info" id="tb-mem">0 memories</span>
-    <button class="voice-btn" id="voice-btn" onclick="toggleVoice()">🔊 VOICE ON</button>
-  </div>
-</div>
+    <div class="tb-right">
+      <div class="voice-visualizer" id="voice-vis">
+        <div class="v-bar"></div><div class="v-bar"></div><div class="v-bar"></div><div class="v-bar"></div>
+      </div>
+      <button class="voice-btn" id="voice-btn" onclick="toggleVoice()">[VOICE: ON]</button>
+    </div>
+  </header>
 
-<!-- Sidebar -->
-<div class="sidebar">
-  <div class="sb-sec">
-    <div class="sb-lbl">NAVIGATION</div>
-    <div class="sb-item active" onclick="sw('chat',this)">terminal<span class="sb-key">^1</span></div>
-    <div class="sb-item" onclick="sw('memory',this)">memory<span class="sb-key">^2</span></div>
-    <div class="sb-item" onclick="sw('modules',this)">modules<span class="sb-key">^3</span></div>
-    <div class="sb-item" onclick="sw('tasks',this)">tasks<span class="sb-key">^4</span></div>
-  </div>
-  <div class="sb-div"></div>
-  <div class="sb-sec">
-    <div class="sb-lbl">QUICK ACTIONS</div>
-    <div class="sb-item" onclick="qcmd('give me a morning briefing')">briefing</div>
-    <div class="sb-item" onclick="qcmd('what do you remember about me?')">recall</div>
-    <div class="sb-item" onclick="qcmd('what can you do right now?')">capabilities</div>
-    <div class="sb-item" onclick="clearSession()">clear log</div>
-  </div>
-  <div class="sb-div"></div>
-  <div class="sb-sec">
-    <div class="sb-lbl">SYSTEM</div>
-    <div class="sb-item">memories:<span class="sb-val" id="sb-mem">0</span></div>
-    <div class="sb-item">queue:<span class="sb-val" id="sb-queue">0</span></div>
-    <div class="sb-item">model:<span class="sb-val" id="sb-model">—</span></div>
-  </div>
-</div>
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sb-sec">
+      <div class="sb-lbl">COMMAND HUB</div>
+      <div class="sb-item active" onclick="sw('chat', this)"><span>[1] TERMINAL</span><span class="sb-key">Ctrl+1</span></div>
+      <div class="sb-item" onclick="sw('memory', this)"><span>[2] MEMORY</span><span class="sb-key">Ctrl+2</span></div>
+      <div class="sb-item" onclick="sw('modules', this)"><span>[3] MODULES</span><span class="sb-key">Ctrl+3</span></div>
+      <div class="sb-item" onclick="sw('tasks', this)"><span>[4] TASKS</span><span class="sb-key">Ctrl+4</span></div>
+    </div>
+    
+    <div class="sb-div"></div>
+    
+    <div class="sb-sec">
+      <div class="sb-lbl">SYSTEM STATUS</div>
+      <div class="sb-item" style="cursor:default"><span>Node</span><span class="sb-val">Online</span></div>
+      <div class="sb-item" style="cursor:default"><span>Memories</span><span class="sb-val" id="sb-mem">--</span></div>
+      <div class="sb-item" style="cursor:default"><span>Queue</span><span class="sb-val" id="sb-queue">0</span></div>
+      <div class="sb-item" style="cursor:default"><span>Model</span><span class="sb-val" id="sb-model">Llama-3.3</span></div>
+    </div>
 
-<!-- Main -->
-<div class="main">
+    <div style="margin-top:auto;padding:14px;">
+      <button class="btn-sm" style="width:100%" onclick="clearSession()">[CLEAR SESSION]</button>
+    </div>
+  </aside>
 
-  <!-- CHAT -->
-  <div class="panel active" id="panel-chat">
-    <div class="chat-log" id="chat-log">
-      <div class="msg">
-        <div class="msg-hdr"><span class="who sp">[SPIDEY]</span><span class="ts">system boot</span></div>
-        <div class="msg-body sp">Hey boss. Spidey online. Memory loaded. What's the mission?</div>
+  <!-- Main Content -->
+  <main class="main">
+    
+    <!-- CHAT PANEL -->
+    <div class="panel active" id="panel-chat">
+      <div class="chat-log" id="chat-log">
+        <div class="msg">
+          <div class="msg-hdr"><span class="who sp">[SPIDEY]</span><span class="ts">00:00</span></div>
+          <div class="msg-body sp">[SPIDEY ONLINE] System initialized. Ask anything, search web, or dispatch tasks, boss.</div>
+        </div>
+      </div>
+
+      <div class="typing" id="typing">
+        <span></span><span></span><span></span>
+        <span style="margin-left:4px">processing query...</span>
+      </div>
+
+      <!-- Quick Action Pills -->
+      <div class="quick-pills">
+        <div class="pill" onclick="qcmd('search web for ')">[SEARCH WEB]</div>
+        <div class="pill" onclick="qcmd('what do you remember about me?')">[RECALL MEMORY]</div>
+        <div class="pill" onclick="qcmd('now playing on spotify')">[SPOTIFY CONTROL]</div>
+        <div class="pill" onclick="qcmd('what tasks are queued?')">[CHECK QUEUE]</div>
+      </div>
+
+      <!-- Prompt Input -->
+      <div class="input-zone">
+        <div class="prompt-sym">></div>
+        <input type="text" class="cmd-input" id="cmd-input" placeholder="Enter command or query..." autofocus>
+        <button class="mic-btn" id="mic-btn" onclick="toggleMic()">[MIC]</button>
+        <button class="exec-btn" onclick="send()">RUN</button>
       </div>
     </div>
-    <div class="typing" id="typing"><span></span><span></span><span></span><span class="typing-txt">spidey is thinking...</span></div>
-    <div class="input-zone">
-      <span class="prompt-sym">$</span>
-      <input class="cmd-input" id="cmd-input" placeholder="talk to spidey..." autocomplete="off" spellcheck="false"/>
-      <button class="mic-btn" id="mic-btn" onclick="toggleMic()" title="click to speak">🎤</button>
-      <button class="exec-btn" onclick="send()">EXEC</button>
-    </div>
-  </div>
 
-  <!-- MEMORY -->
-  <div class="panel" id="panel-memory">
-    <div class="panel-hdr">
-      <div class="panel-title">MEMORY STORE</div>
-      <button class="btn-sm" onclick="loadMemory()" style="margin-left:auto">refresh</button>
+    <!-- MEMORY PANEL -->
+    <div class="panel" id="panel-memory">
+      <div class="panel-hdr">
+        <div class="panel-title">PERSISTENT MEMORY STORE</div>
+        <button class="btn-sm" onclick="loadMemory()" style="margin-left:auto">[REFRESH]</button>
+      </div>
+      <div class="panel-body" id="memory-body">
+        <div class="mem-empty">Loading memory storage...</div>
+      </div>
     </div>
-    <div class="panel-body" id="memory-body">
-      <div class="mem-empty">loading memory...</div>
+
+    <!-- MODULES PANEL -->
+    <div class="panel" id="panel-modules">
+      <div class="panel-hdr">
+        <div class="panel-title">SYSTEM MODULES</div>
+      </div>
+      <div class="panel-body">
+        <div class="profile-grid">
+          <div class="profile-item" onclick="qcmd('search web for Spidey')"><div class="profile-key">MODULE 01</div><div class="profile-val">Tavily Web Search</div></div>
+          <div class="profile-item" onclick="qcmd('what do you remember about me?')"><div class="profile-key">MODULE 02</div><div class="profile-val">SQLite Memory Sync</div></div>
+          <div class="profile-item" onclick="qcmd('say hello out loud')"><div class="profile-key">MODULE 03</div><div class="profile-val">ElevenLabs Voice</div></div>
+          <div class="profile-item" onclick="qcmd('show telegram status')"><div class="profile-key">MODULE 04</div><div class="profile-val">Telegram Bot Link</div></div>
+        </div>
+      </div>
     </div>
-  </div>
 
-  <!-- MODULES -->
-  <div class="panel" id="panel-modules">
-    <div class="panel-hdr"><div class="panel-title">LOADED MODULES</div></div>
-    <div class="mod-grid">
-      <div class="mod-cell active-mod" onclick="qcmd('tell me about your file access capabilities')"><div class="mc-id">01 / FILES</div><div class="mc-name">vault</div><div class="mc-status on">● phase 5</div></div>
-      <div class="mod-cell" onclick="qcmd('how do you handle emails and messages?')"><div class="mc-id">02 / COMMS</div><div class="mc-name">signal</div><div class="mc-status off">○ pending</div></div>
-      <div class="mod-cell active-mod" onclick="qcmd('search the web for latest AI news')"><div class="mc-id">03 / NET</div><div class="mc-name">crawler</div><div class="mc-status on">● phase 3</div></div>
-      <div class="mod-cell" onclick="qcmd('how will you control smart home devices?')"><div class="mc-id">04 / IOT</div><div class="mc-name">lair</div><div class="mc-status off">○ phase 6</div></div>
-      <div class="mod-cell active-mod" onclick="qcmd('help me debug some code')"><div class="mc-id">05 / DEV</div><div class="mc-name">forge</div><div class="mc-status on">● active</div></div>
-      <div class="mod-cell" onclick="qcmd('what apps can you automate?')"><div class="mc-id">06 / AUTO</div><div class="mc-name">silk</div><div class="mc-status off">○ phase 5</div></div>
-      <div class="mod-cell active-mod" onclick="qcmd('say hello out loud')"><div class="mc-id">07 / VOICE</div><div class="mc-name">sense</div><div class="mc-status on">● active</div></div>
-      <div class="mod-cell" onclick="qcmd('what is on my schedule today?')"><div class="mc-id">08 / TIME</div><div class="mc-name">clock</div><div class="mc-status off">○ phase 4</div></div>
-      <div class="mod-cell active-mod" onclick="qcmd('what do you remember about me?')"><div class="mc-id">09 / MEM</div><div class="mc-name">thread</div><div class="mc-status on">● active</div></div>
+    <!-- TASKS PANEL -->
+    <div class="panel" id="panel-tasks">
+      <div class="panel-hdr">
+        <div class="panel-title">BACKGROUND TASK QUEUE</div>
+        <button class="btn-sm" onclick="loadTasks()" style="margin-left:auto">[REFRESH]</button>
+      </div>
+      <div class="panel-body" id="task-list">
+        <div class="mem-empty">Task queue is clear.</div>
+      </div>
     </div>
-    <div style="padding:0 20px;font-size:10px;color:var(--mute)">● = active &nbsp;·&nbsp; ○ = coming in phase</div>
-  </div>
 
-  <!-- TASKS -->
-  <div class="panel" id="panel-tasks">
-    <div class="panel-hdr">
-      <div class="panel-title">TASK QUEUE</div>
-      <button class="btn-sm" onclick="loadTasks()" style="margin-left:auto">refresh</button>
-    </div>
-    <div class="panel-body" id="task-list"><div class="mem-empty">no tasks queued.</div></div>
-  </div>
+  </main>
 
-</div>
-
-<!-- Statusbar -->
-<div class="statusbar">
-  <div class="sb-s"><span class="k">agent:</span><span class="v">SPIDEY</span></div>
-  <div class="sb-s"><span class="k">model:</span><span class="v" id="stat-model">llama-3.3-70b</span></div>
-  <div class="sb-s"><span class="k">status:</span><span class="v g" id="stat-status">online</span></div>
-  <div class="sb-s"><span class="k">queue:</span><span class="v r" id="stat-queue">0</span></div>
-  <div class="sb-s" style="margin-left:auto"><span class="k">uptime:</span><span class="v" id="stat-uptime">--</span></div>
-</div>
+  <!-- Statusbar -->
+  <footer class="statusbar">
+    <div class="sb-s"><span>NODE:</span><span class="v g">SPIDEY-1</span></div>
+    <div class="sb-s"><span>MODEL:</span><span class="v" id="stat-model">Llama-3.3-70B</span></div>
+    <div class="sb-s"><span>STATUS:</span><span class="v g">ONLINE</span></div>
+    <div class="sb-s"><span>QUEUE:</span><span class="v r" id="stat-queue">0</span></div>
+    <div class="sb-s" style="margin-left:auto"><span>UPTIME:</span><span class="v" id="stat-uptime">--</span></div>
+  </footer>
 
 </div>
 
 <!-- Login Overlay Modal -->
 <div class="login-modal-overlay" id="login-overlay">
   <div class="login-box">
-    <div class="login-title">🕷 ARACHNOS AUTH</div>
-    <div style="font-size:10px;color:var(--mute);text-align:center">enter passcode to connect</div>
+    <div class="login-title">[SPIDEY AUTH]</div>
+    <div style="font-size:10px;color:var(--mute);text-align:center">enter passcode to authenticate</div>
     <input type="password" id="login-pass" class="login-input" placeholder="Passcode..." onkeydown="if(event.key==='Enter')doLogin()">
     <div class="login-err" id="login-err">invalid passcode</div>
     <button class="login-btn" onclick="doLogin()">AUTHENTICATE</button>
@@ -250,7 +788,20 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:var(--mo
 
 <script>
 const API = window.location.origin + '/api';
-let authToken = localStorage.getItem('spidey_token') || '';
+let authToken = '';
+localStorage.removeItem('spidey_token');
+let voiceOn = true;
+
+// Configure Marked Renderer for Highlight.js
+marked.setOptions({
+  highlight: function(code, lang) {
+    if (lang && hljs.getLanguage(lang)) {
+      return hljs.highlight(code, { language: lang }).value;
+    }
+    return hljs.highlightAuto(code).value;
+  },
+  breaks: true
+});
 
 async function authFetch(url, options = {}) {
   options.headers = options.headers || {};
@@ -259,7 +810,6 @@ async function authFetch(url, options = {}) {
   }
   const res = await fetch(url, options);
   if (res.status === 401) {
-    localStorage.removeItem('spidey_token');
     authToken = '';
     showLoginModal();
   }
@@ -278,8 +828,8 @@ async function doLogin() {
     const d = await res.json();
     if (res.ok && d.token) {
       authToken = d.token;
-      localStorage.setItem('spidey_token', authToken);
       document.getElementById('login-overlay').classList.remove('active');
+      document.getElementById('login-pass').value = '';
       err.style.display = 'none';
       updateStatus();
     } else {
@@ -295,53 +845,110 @@ function showLoginModal() {
   document.getElementById('login-pass').focus();
 }
 
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('open');
+}
+
 // ── Panel switching ────────────────────────────────────────────────────────────
 function sw(name, el) {
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.sb-item').forEach(i => i.classList.remove('active'));
   document.getElementById('panel-' + name).classList.add('active');
   if(el) el.classList.add('active');
+  if (window.innerWidth <= 768) document.getElementById('sidebar').classList.remove('open');
   if(name === 'memory') loadMemory();
   if(name === 'tasks') loadTasks();
 }
 
 function qcmd(cmd) {
   sw('chat', document.querySelectorAll('.sb-item')[0]);
-  setTimeout(() => send(cmd), 100);
+  const input = document.getElementById('cmd-input');
+  input.value = cmd;
+  input.focus();
 }
 
-// ── Chat ───────────────────────────────────────────────────────────────────────
+// ── Chat & Render Logic ────────────────────────────────────────────────────────
 function ts() { return new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'}); }
+
+function renderFormattedText(text) {
+  try {
+    const html = marked.parse(text);
+    const temp = document.createElement('div');
+    temp.innerHTML = html;
+    temp.querySelectorAll('pre').forEach(pre => {
+      const code = pre.querySelector('code');
+      const lang = code ? (code.className.match(/language-(\w+)/) || [])[1] || 'code' : 'code';
+      const wrapper = document.createElement('div');
+      wrapper.className = 'code-block-wrapper';
+      wrapper.innerHTML = `
+        <div class="code-header">
+          <span>[${lang.toUpperCase()}]</span>
+          <button class="copy-btn" onclick="copyCode(this)">[COPY]</button>
+        </div>`;
+      pre.parentNode.insertBefore(wrapper, pre);
+      wrapper.appendChild(pre);
+    });
+    return temp.innerHTML;
+  } catch(e) {
+    return text;
+  }
+}
+
+function copyCode(btn) {
+  const code = btn.closest('.code-block-wrapper').querySelector('code').innerText;
+  navigator.clipboard.writeText(code);
+  btn.textContent = '[COPIED]';
+  setTimeout(() => btn.textContent = '[COPY]', 2000);
+}
+
+function copyMsg(btn) {
+  const text = btn.closest('.msg').querySelector('.msg-body').innerText;
+  navigator.clipboard.writeText(text);
+  btn.textContent = '[COPIED]';
+  setTimeout(() => btn.textContent = '[COPY]', 2000);
+}
+
+function speakMsg(btn) {
+  const text = btn.closest('.msg').querySelector('.msg-body').innerText;
+  speakBrowser(text);
+}
 
 function addMsg(who, text) {
   const log = document.getElementById('chat-log');
   const div = document.createElement('div');
   div.className = 'msg';
   const isSp = who === 'SPIDEY';
+  const formatted = isSp ? renderFormattedText(text) : text;
+  
   div.innerHTML = `
-    <div class="msg-hdr"><span class="who ${isSp?'sp':'usr'}">[${who}]</span><span class="ts">${ts()}</span></div>
-    <div class="msg-body ${isSp?'sp':'usr'}" id="mb-${Date.now()}">${text}</div>`;
+    <div class="msg-hdr">
+      <span class="who ${isSp?'sp':'usr'}">[${who}]</span>
+      <span class="ts">${ts()}</span>
+    </div>
+    <div class="msg-body ${isSp?'sp':'usr'}" id="mb-${Date.now()}">${formatted}</div>
+    ${isSp ? `
+    <div class="msg-actions">
+      <button class="act-btn" onclick="speakMsg(this)">[SPEAK]</button>
+      <button class="act-btn" onclick="copyMsg(this)">[COPY]</button>
+    </div>` : ''}
+  `;
+  
   log.appendChild(div);
   log.scrollTop = log.scrollHeight;
   return div.querySelector('[id^="mb-"]');
 }
 
-function addSys(text) {
-  const log = document.getElementById('chat-log');
-  const div = document.createElement('div');
-  div.className = 'msg';
-  div.innerHTML = `<div class="msg-body sys">// ${text}</div>`;
-  log.appendChild(div);
-  log.scrollTop = log.scrollHeight;
-}
-
 function speakBrowser(text) {
   if (!voiceOn || !('speechSynthesis' in window)) return;
   window.speechSynthesis.cancel();
+  const vis = document.getElementById('voice-vis');
+  vis.classList.add('active');
   const clean = text.replace(/[*#`_]/g, '');
   const u = new SpeechSynthesisUtterance(clean);
   u.rate = 1.0;
   u.pitch = 1.0;
+  u.onend = () => vis.classList.remove('active');
+  u.onerror = () => vis.classList.remove('active');
   window.speechSynthesis.speak(u);
 }
 
@@ -377,13 +984,13 @@ async function send(override) {
         if (text.trim() === '[DONE]') break;
         if (text.startsWith('[ERROR]')) { bubble.textContent = text; break; }
         full += text;
-        bubble.textContent = full;
+        bubble.innerHTML = renderFormattedText(full);
         document.getElementById('chat-log').scrollTop = document.getElementById('chat-log').scrollHeight;
       }
     }
     if (full) speakBrowser(full);
   } catch(e) {
-    bubble.textContent = '[ERROR] Cannot reach SPIDEY. Is the server running?';
+    bubble.textContent = '[ERROR] Cannot reach SPIDEY server.';
   }
   document.getElementById('typing').classList.remove('show');
   updateStatus();
@@ -392,13 +999,13 @@ async function send(override) {
 async function clearSession() {
   await authFetch(`${API}/history`, {method:'DELETE'});
   document.getElementById('chat-log').innerHTML = '';
-  addSys('session cleared');
+  addMsg('SPIDEY', 'Session cleared, boss.');
 }
 
 // ── Memory panel ───────────────────────────────────────────────────────────────
 async function loadMemory() {
   const body = document.getElementById('memory-body');
-  body.innerHTML = '<div class="mem-empty">loading...</div>';
+  body.innerHTML = '<div class="mem-empty">Loading memory storage...</div>';
   try {
     const [factsRes, profileRes, statsRes] = await Promise.all([
       authFetch(`${API}/memory/facts`),
@@ -413,10 +1020,10 @@ async function loadMemory() {
 
     // Stats
     html += `<div class="mem-section">
-      <div class="mem-lbl">STATS</div>
+      <div class="mem-lbl">MEMORY METRICS</div>
       <div class="profile-grid">
         <div class="profile-item"><div class="profile-key">conversations</div><div class="profile-val">${stats.conversations}</div></div>
-        <div class="profile-item"><div class="profile-key">facts stored</div><div class="profile-val">${stats.facts}</div></div>
+        <div class="profile-item"><div class="profile-key">facts remembered</div><div class="profile-val">${stats.facts}</div></div>
       </div>
     </div>`;
 
@@ -424,7 +1031,7 @@ async function loadMemory() {
     const profKeys = Object.keys(profile);
     html += `<div class="mem-section"><div class="mem-lbl">OWNER PROFILE</div>`;
     if (profKeys.length === 0) {
-      html += `<div class="mem-empty">no profile data yet. tell Spidey about yourself.</div>`;
+      html += `<div class="mem-empty">No profile data stored yet.</div>`;
     } else {
       html += `<div class="profile-grid">`;
       profKeys.forEach(k => {
@@ -435,13 +1042,13 @@ async function loadMemory() {
     html += `</div>`;
 
     // Facts
-    html += `<div class="mem-section"><div class="mem-lbl">STORED FACTS</div>`;
+    html += `<div class="mem-section"><div class="mem-lbl">RECALLED FACTS</div>`;
     if (facts.length === 0) {
-      html += `<div class="mem-empty">no facts yet. say "remember that..." to store something.</div>`;
+      html += `<div class="mem-empty">No facts stored yet.</div>`;
     } else {
       facts.forEach(f => {
         html += `<div class="mem-item">
-          <div class="mem-cat">${f.category}</div>
+          <div class="mem-cat">[${f.category.toUpperCase()}]</div>
           <div class="mem-text">${f.fact}</div>
           <div class="mem-date">${f.timestamp}</div>
         </div>`;
@@ -449,32 +1056,10 @@ async function loadMemory() {
     }
     html += `</div>`;
 
-    // Add fact manually
-    html += `<div class="mem-section">
-      <div class="mem-lbl">ADD FACT MANUALLY</div>
-      <div class="add-fact-row">
-        <input class="fact-input" id="fact-input" placeholder="type a fact to remember..."/>
-        <button class="btn-sm" onclick="addFact()">save</button>
-      </div>
-    </div>`;
-
     body.innerHTML = html;
   } catch(e) {
     body.innerHTML = `<div class="mem-empty">[ERROR] ${e.message}</div>`;
   }
-}
-
-async function addFact() {
-  const input = document.getElementById('fact-input');
-  const fact = input.value.trim();
-  if (!fact) return;
-  await authFetch(`${API}/memory/fact`, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({fact, category: 'manual'})
-  });
-  input.value = '';
-  loadMemory();
 }
 
 // ── Tasks ──────────────────────────────────────────────────────────────────────
@@ -484,12 +1069,12 @@ async function loadTasks() {
     const data = await res.json();
     const list = document.getElementById('task-list');
     const all = [...(data.queued || []), ...(data.completed || [])];
-    if (!all.length) { list.innerHTML = '<div class="mem-empty">no tasks. queue is clear.</div>'; return; }
+    if (!all.length) { list.innerHTML = '<div class="mem-empty">Task queue is clear.</div>'; return; }
     list.innerHTML = all.map(t => `
-      <div class="task-item">
-        <div class="ti-id">#${t.id}</div>
-        <div class="ti-desc">${t.description}</div>
-        <div class="ti-status ${t.status}">> ${t.status}${t.result ? ': ' + t.result.slice(0,100) : ''}</div>
+      <div class="mem-item">
+        <div class="mem-cat">#${t.id} &nbsp;·&nbsp; ${t.status.toUpperCase()}</div>
+        <div class="mem-text">${t.description}</div>
+        ${t.result ? `<div class="mem-date" style="color:var(--txt)">Result: ${t.result}</div>` : ''}
       </div>`).join('');
   } catch(e) {}
 }
@@ -502,28 +1087,23 @@ async function updateStatus() {
     if (d.requires_auth && !authToken) {
       showLoginModal();
     }
-    document.getElementById('tb-uptime').textContent = d.uptime;
-    document.getElementById('tb-mem').textContent = `${d.memory.conversations} memories`;
     document.getElementById('sb-mem').textContent = d.memory.conversations;
     document.getElementById('sb-queue').textContent = d.queue_depth;
-    document.getElementById('sb-model').textContent = d.model?.split('-').slice(0,3).join('-') || '—';
+    document.getElementById('sb-model').textContent = d.model?.split('-').slice(0,3).join('-') || 'Llama-3.3';
     document.getElementById('stat-uptime').textContent = d.uptime;
     document.getElementById('stat-queue').textContent = d.queue_depth;
-    document.getElementById('stat-model').textContent = d.model || '—';
+    document.getElementById('stat-model').textContent = d.model || 'Llama-3.3';
   } catch(e) {
-    document.getElementById('tb-status').textContent = 'OFFLINE';
-    document.getElementById('tb-status').style.color = 'var(--red2)';
-    document.getElementById('stat-status').textContent = 'offline';
+    document.getElementById('stat-status').textContent = 'OFFLINE';
   }
 }
 
-// ── Voice ──────────────────────────────────────────────────────────────────────
-let voiceOn = true;
+// ── Voice Toggle ───────────────────────────────────────────────────────────────
 async function toggleVoice() {
   voiceOn = !voiceOn;
   const btn = document.getElementById('voice-btn');
   await authFetch(`${API}/voice/${voiceOn ? 'unmute' : 'mute'}`, {method:'POST'});
-  btn.textContent = voiceOn ? '🔊 VOICE ON' : '🔇 VOICE OFF';
+  btn.textContent = voiceOn ? '[VOICE: ON]' : '[VOICE: OFF]';
   btn.className = voiceOn ? 'voice-btn' : 'voice-btn off';
 }
 
@@ -531,20 +1111,21 @@ async function toggleVoice() {
 let recog = null, micOn = false;
 function toggleMic() {
   if (!('SpeechRecognition' in window) && !('webkitSpeechRecognition' in window)) {
-    addSys('mic not supported — try Chromium'); return;
+    alert('Speech recognition is not supported in this browser.'); return;
   }
-  if (micOn) { recog && recog.stop(); return; }
+  const vis = document.getElementById('voice-vis');
+  if (micOn) { recog && recog.stop(); vis.classList.remove('active'); return; }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recog = new SR();
   recog.lang = 'en-US';
   recog.interimResults = false;
   const btn = document.getElementById('mic-btn');
   btn.classList.add('active');
-  btn.textContent = '🔴';
+  vis.classList.add('active');
   micOn = true;
   recog.onresult = e => { document.getElementById('cmd-input').value = e.results[0][0].transcript; send(); };
-  recog.onend = () => { micOn = false; btn.classList.remove('active'); btn.textContent = '🎤'; };
-  recog.onerror = e => { addSys(`mic: ${e.error}`); micOn = false; btn.classList.remove('active'); btn.textContent = '🎤'; };
+  recog.onend = () => { micOn = false; btn.classList.remove('active'); vis.classList.remove('active'); };
+  recog.onerror = () => { micOn = false; btn.classList.remove('active'); vis.classList.remove('active'); };
   recog.start();
 }
 
