@@ -225,6 +225,7 @@ html, body {
   flex-direction: column;
   flex: 1;
   overflow: hidden;
+  position: relative;
 }
 
 .panel.active { display: flex; }
@@ -237,6 +238,8 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  position: relative;
+  z-index: 2;
 }
 
 .chat-log::-webkit-scrollbar { width: 4px; }
@@ -393,7 +396,43 @@ html, body {
   display: flex;
   gap: 8px;
   align-items: center;
+  position: relative;
+  z-index: 2;
 }
+
+/* Settings Panel Styling */
+.settings-grid { display: flex; flex-direction: column; gap: 14px; }
+.settings-card {
+  background: var(--bg2);
+  border: 1px solid var(--glass-border);
+  border-radius: 4px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.settings-title {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 2px;
+  color: var(--red-glow);
+  font-weight: bold;
+  border-bottom: 1px solid var(--mute2);
+  padding-bottom: 6px;
+}
+.form-group { display: flex; flex-direction: column; gap: 4px; }
+.form-group label { font-family: var(--mono); font-size: 9px; color: var(--mute); letter-spacing: 1px; }
+.set-input {
+  background: var(--bg3);
+  border: 1px solid var(--mute2);
+  color: #fff;
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: 3px;
+  outline: none;
+}
+.set-input:focus { border-color: var(--red-glow); }
 
 .prompt-sym {
   color: var(--red-glow);
@@ -644,6 +683,7 @@ html, body {
       <div class="sb-item" onclick="sw('memory', this)"><span>[2] MEMORY</span><span class="sb-key">Ctrl+2</span></div>
       <div class="sb-item" onclick="sw('modules', this)"><span>[3] MODULES</span><span class="sb-key">Ctrl+3</span></div>
       <div class="sb-item" onclick="sw('tasks', this)"><span>[4] TASKS</span><span class="sb-key">Ctrl+4</span></div>
+      <div class="sb-item" onclick="sw('settings', this)"><span>[5] SETTINGS</span><span class="sb-key">Ctrl+5</span></div>
     </div>
     
     <div class="sb-div"></div>
@@ -721,6 +761,68 @@ html, body {
       </div>
       <div class="panel-body" id="task-list">
         <div class="mem-empty">Task queue is clear.</div>
+      </div>
+    </div>
+
+    <!-- SETTINGS PANEL -->
+    <div class="panel" id="panel-settings">
+      <div class="panel-hdr">
+        <div class="panel-title">SYSTEM SETTINGS & CREDENTIALS</div>
+        <button class="btn-sm" onclick="saveSettings()" style="margin-left:auto; background:var(--red); color:#fff; font-weight:bold;">[SAVE CHANGES]</button>
+      </div>
+      <div class="panel-body">
+        <div class="settings-grid">
+          
+          <div class="settings-card">
+            <div class="settings-title">IDENTITY & SECURITY</div>
+            <div class="form-group">
+              <label>OWNER NAME</label>
+              <input type="text" id="set-owner" class="set-input" placeholder="Owner Name...">
+            </div>
+            <div class="form-group">
+              <label>WEB AUTH PASSWORD</label>
+              <input type="password" id="set-web-pass" class="set-input" placeholder="Leave blank to disable auth...">
+            </div>
+          </div>
+
+          <div class="settings-card">
+            <div class="settings-title">API KEYS & SERVICES</div>
+            <div class="form-group">
+              <label>GROQ API KEY (LLM)</label>
+              <input type="password" id="set-groq" class="set-input" placeholder="gsk_...">
+            </div>
+            <div class="form-group">
+              <label>ELEVENLABS API KEY (VOICE)</label>
+              <input type="password" id="set-eleven" class="set-input" placeholder="Voice key...">
+            </div>
+            <div class="form-group">
+              <label>TAVILY API KEY (WEB SEARCH)</label>
+              <input type="password" id="set-tavily" class="set-input" placeholder="tvly-...">
+            </div>
+          </div>
+
+          <div class="settings-card">
+            <div class="settings-title">TELEGRAM BOT INTEGRATION</div>
+            <div class="form-group">
+              <label>TELEGRAM BOT TOKEN</label>
+              <input type="password" id="set-tg-token" class="set-input" placeholder="bot123456:ABC...">
+            </div>
+            <div class="form-group">
+              <label>TELEGRAM USER ID</label>
+              <input type="text" id="set-tg-uid" class="set-input" placeholder="Telegram Numeric User ID...">
+            </div>
+          </div>
+
+          <div class="settings-card">
+            <div class="settings-title">DATABASE & STORAGE</div>
+            <div class="form-group">
+              <label>DATABASE URL (SUPABASE / POSTGRES / TURSO)</label>
+              <input type="text" id="set-db-url" class="set-input" placeholder="postgresql://... (leave blank for local SQLite)">
+            </div>
+          </div>
+
+        </div>
+        <div id="set-status-msg" style="font-family:var(--mono); font-size:11px; color:var(--green); display:none; padding:8px 0;"></div>
       </div>
     </div>
 
@@ -820,6 +922,7 @@ function sw(name, el) {
   if (window.innerWidth <= 768) document.getElementById('sidebar').classList.remove('open');
   if(name === 'memory') loadMemory();
   if(name === 'tasks') loadTasks();
+  if(name === 'settings') loadSettings();
 }
 
 function qcmd(cmd) {
@@ -1091,12 +1194,67 @@ function toggleMic() {
   recog.start();
 }
 
+// ── Settings ───────────────────────────────────────────────────────────────────
+async function loadSettings() {
+  try {
+    const res = await authFetch(`${API}/settings`);
+    if (!res.ok) return;
+    const d = await res.json();
+    document.getElementById('set-owner').value = d.OWNER_NAME || '';
+    document.getElementById('set-groq').value = d.GROQ_API_KEY || '';
+    document.getElementById('set-eleven').value = d.ELEVENLABS_API_KEY || '';
+    document.getElementById('set-tavily').value = d.TAVILY_API_KEY || '';
+    document.getElementById('set-tg-token').value = d.TELEGRAM_BOT_TOKEN || '';
+    document.getElementById('set-tg-uid').value = d.TELEGRAM_USER_ID || '';
+    document.getElementById('set-web-pass').value = d.WEB_PASSWORD || '';
+    document.getElementById('set-db-url').value = d.DATABASE_URL || '';
+  } catch(e){}
+}
+
+async function saveSettings() {
+  const status = document.getElementById('set-status-msg');
+  status.style.display = 'block';
+  status.style.color = 'var(--cyan)';
+  status.textContent = 'Saving settings...';
+  
+  const payload = {
+    OWNER_NAME: document.getElementById('set-owner').value,
+    GROQ_API_KEY: document.getElementById('set-groq').value,
+    ELEVENLABS_API_KEY: document.getElementById('set-eleven').value,
+    TAVILY_API_KEY: document.getElementById('set-tavily').value,
+    TELEGRAM_BOT_TOKEN: document.getElementById('set-tg-token').value,
+    TELEGRAM_USER_ID: document.getElementById('set-tg-uid').value,
+    WEB_PASSWORD: document.getElementById('set-web-pass').value,
+    DATABASE_URL: document.getElementById('set-db-url').value
+  };
+
+  try {
+    const res = await authFetch(`${API}/settings`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      status.style.color = 'var(--green)';
+      status.textContent = '[SUCCESS] Settings updated and persisted to .env!';
+      setTimeout(() => loadSettings(), 1000);
+    } else {
+      status.style.color = 'var(--red-glow)';
+      status.textContent = '[ERROR] Failed to update settings.';
+    }
+  } catch(e) {
+    status.style.color = 'var(--red-glow)';
+    status.textContent = '[ERROR] Cannot reach server.';
+  }
+}
+
 // ── Keyboard shortcuts ─────────────────────────────────────────────────────────
 document.addEventListener('keydown', e => {
   if (e.ctrlKey && e.key === '1') sw('chat', document.querySelectorAll('.sb-item')[0]);
   if (e.ctrlKey && e.key === '2') sw('memory', document.querySelectorAll('.sb-item')[1]);
   if (e.ctrlKey && e.key === '3') sw('modules', document.querySelectorAll('.sb-item')[2]);
   if (e.ctrlKey && e.key === '4') sw('tasks', document.querySelectorAll('.sb-item')[3]);
+  if (e.ctrlKey && e.key === '5') sw('settings', document.querySelectorAll('.sb-item')[4]);
   if (e.key === 'Enter' && document.activeElement === document.getElementById('cmd-input')) send();
 });
 

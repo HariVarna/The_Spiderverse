@@ -402,3 +402,49 @@ async def get_tasks():
 async def clear_history():
     conversation_history.clear()
     return {"status": "cleared"}
+
+# ── Settings ───────────────────────────────────────────────────────────────────
+class SettingsUpdateRequest(BaseModel):
+    OWNER_NAME: str = None
+    GROQ_API_KEY: str = None
+    ELEVENLABS_API_KEY: str = None
+    TAVILY_API_KEY: str = None
+    TELEGRAM_BOT_TOKEN: str = None
+    TELEGRAM_USER_ID: str = None
+    WEB_PASSWORD: str = None
+    DATABASE_URL: str = None
+
+def _mask_key(key: str) -> str:
+    if not key:
+        return ""
+    if len(key) <= 8:
+        return "*" * len(key)
+    return key[:4] + "..." + key[-4:]
+
+@agent_router.get("/settings")
+async def get_settings(auth_user = Depends(require_auth)):
+    return {
+        "OWNER_NAME": settings.OWNER_NAME,
+        "GROQ_API_KEY": _mask_key(settings.GROQ_API_KEY),
+        "ELEVENLABS_API_KEY": _mask_key(settings.ELEVENLABS_API_KEY),
+        "TAVILY_API_KEY": _mask_key(settings.TAVILY_API_KEY),
+        "TELEGRAM_BOT_TOKEN": _mask_key(settings.TELEGRAM_BOT_TOKEN),
+        "TELEGRAM_USER_ID": str(settings.TELEGRAM_USER_ID),
+        "WEB_PASSWORD": "***" if settings.WEB_PASSWORD else "",
+        "DATABASE_URL": _mask_key(settings.DATABASE_URL)
+    }
+
+@agent_router.post("/settings")
+async def update_settings(req: SettingsUpdateRequest, auth_user = Depends(require_auth)):
+    updates = {}
+    data = req.dict(exclude_none=True)
+    for k, v in data.items():
+        if v is not None and v != "" and not v.startswith("***") and "..." not in v:
+            updates[k] = v
+        elif k == "OWNER_NAME" and v is not None:
+            updates[k] = v
+            
+    if updates:
+        settings.update_env_and_settings(updates)
+    return {"status": "success", "updated_keys": list(updates.keys())}
+

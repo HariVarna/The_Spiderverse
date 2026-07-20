@@ -43,4 +43,48 @@ Capabilities you HAVE:
 Current date/time is injected per message.
 Never deny your capabilities. Always be helpful and proactive."""
 
+    def update_env_and_settings(self, updates: dict):
+        """Update runtime settings, environment variables, and persist to .env file."""
+        env_path = self.BASE_DIR / ".env"
+        env_lines = []
+        if env_path.exists():
+            env_lines = env_path.read_text(encoding="utf-8").splitlines()
+        
+        updated_keys = set()
+        new_env_lines = []
+        
+        for line in env_lines:
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and "=" in stripped:
+                key = stripped.split("=", 1)[0].strip()
+                if key in updates:
+                    val = updates[key]
+                    new_env_lines.append(f"{key}={val}")
+                    updated_keys.add(key)
+                else:
+                    new_env_lines.append(line)
+            else:
+                new_env_lines.append(line)
+                
+        for key, val in updates.items():
+            if key not in updated_keys:
+                new_env_lines.append(f"{key}={val}")
+                
+        env_path.write_text("\n".join(new_env_lines) + "\n", encoding="utf-8")
+        
+        for key, val in updates.items():
+            os.environ[key] = str(val)
+            if hasattr(self, key):
+                if key == "TELEGRAM_USER_ID" or key == "PORT":
+                    try:
+                        setattr(self, key, int(val))
+                    except ValueError:
+                        pass
+                else:
+                    setattr(self, key, str(val))
+                    
+        if "OWNER_NAME" in updates:
+            self.OWNER_NAME = str(updates["OWNER_NAME"])
+
 settings = Settings()
+
