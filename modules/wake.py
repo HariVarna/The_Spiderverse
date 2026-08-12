@@ -54,9 +54,17 @@ def _listen_loop(callback):
 
 def _on_wake(heard_text):
     """Called when wake word is detected."""
-    # Play a beep to signal listening
-    subprocess.Popen(["espeak-ng", "-v", "en-gb+m3", "-s", "180", "Yeah?"],
-                     stderr=subprocess.DEVNULL)
+    # Play feedback chime/voice
+    try:
+        if sys.platform == "win32":
+            import winsound
+            winsound.Beep(1000, 200)
+        else:
+            subprocess.Popen(["espeak-ng", "-v", "en-gb+m3", "-s", "180", "Yeah?"],
+                             stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
     # Send a signal to the server that wake word was triggered
     try:
         payload = json.dumps({"triggered": True, "heard": heard_text}).encode()

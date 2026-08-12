@@ -53,7 +53,12 @@ def open_file(path_str: str) -> str:
     if not _is_allowed(path):
         return f"[DENIED] {path} is outside whitelisted folders."
     try:
-        subprocess.Popen(["xdg-open", str(path)], stderr=subprocess.DEVNULL)
+        if os.name == 'nt':
+            os.startfile(str(path))
+        elif platform.system() == 'Darwin':
+            subprocess.Popen(["open", str(path)], stderr=subprocess.DEVNULL)
+        else:
+            subprocess.Popen(["xdg-open", str(path)], stderr=subprocess.DEVNULL)
         return f"Opening {path.name}..."
     except Exception as e:
         return f"[ERROR] Could not open file: {e}"

@@ -51,5 +51,13 @@ if __name__ == "__main__":
     except Exception as e:
         print(f"[SPIDEY] Telegram bot unavailable: {e}")
 
-    speak("Spidey online. Telegram bot active. All systems go, boss.")
+    # Start Reminder scheduler
+    try:
+        from modules.calendar_reminders import start_reminder_scheduler
+        start_reminder_scheduler()
+        print("[SPIDEY] Reminder scheduler active")
+    except Exception as e:
+        print(f"[SPIDEY] Reminder scheduler error: {e}")
+
+    speak("Spidey online. Vision, auto-typing, and smart reminders active. All systems go, boss.")
     uvicorn.run("main:app", host=settings.HOST, port=settings.PORT, reload=False)

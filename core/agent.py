@@ -13,7 +13,7 @@ from typing import AsyncGenerator
 
 import httpx
 from fastapi import APIRouter, HTTPException, Depends
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, Response
 from pydantic import BaseModel
 
 from core.config import settings
@@ -22,7 +22,8 @@ from core.voice import speak
 from core.memory import (
     save_conversation, build_memory_context,
     save_fact, get_all_facts,
-    set_profile, get_full_profile, get_stats
+    set_profile, get_full_profile, get_stats,
+    save_task, get_all_tasks as db_get_all_tasks, update_task_status
 )
 from modules.search import search_web, should_search
 from modules.files import search_files, open_file, list_folder, read_file
@@ -159,6 +160,28 @@ def _detect_action(msg: str) -> str | None:
         if f"list {folder}" in msg_lower or f"show {folder}" in msg_lower or f"what's in {folder}" in msg_lower:
             from modules.files import list_folder
             return list_folder(folder)
+
+    # Screen perception / Computer Vision
+    if any(x in msg_lower for x in ["see my screen", "what's on my screen", "what is on my screen", "look at my screen", "read screen", "describe screen"]):
+        from modules.vision import analyze_screen
+        return analyze_screen("Describe what is currently visible on the screen and key details.")
+
+    # Voice Typing / Automation
+    if msg_lower.startswith("type ") or msg_lower.startswith("type out "):
+        text_to_type = re.sub(r"^(?:type out|type)\s+", "", msg, flags=re.IGNORECASE).strip()
+        if text_to_type:
+            from modules.automation import type_text
+            return type_text(text_to_type)
+
+    # Reminders
+    if "remind me to" in msg_lower:
+        match = re.search(r"remind me to (.+)", msg_lower)
+        if match:
+            from modules.calendar_reminders import add_reminder
+            from datetime import datetime, timedelta
+            # Default to 1 hour from now for quick voice reminders if no exact date given
+            target_time = (datetime.now() + timedelta(hours=1)).isoformat()
+            return add_reminder(match.group(1).strip(), target_time)
 
     # Notion
     if "notion" in msg_lower and any(x in msg_lower for x in ["find", "search", "show", "list"]):
@@ -315,6 +338,32 @@ async def api_notion_search(q: str, auth_user = Depends(require_auth)):
 async def api_notion_databases(auth_user = Depends(require_auth)):
     return {"databases": list_databases()}
 
+# ── Vision & Automation ────────────────────────────────────────────────────────
+@agent_router.get("/vision/screenshot")
+async def api_screenshot_vision():
+    from modules.vision import capture_screen_bytes
+    return Response(content=capture_screen_bytes(), media_type="image/jpeg")
+
+@agent_router.post("/vision/analyze")
+async def api_analyze_vision(prompt: str = "Describe what is on screen", auth_user = Depends(require_auth)):
+    from modules.vision import analyze_screen
+    return {"analysis": analyze_screen(prompt)}
+
+@agent_router.post("/automation/type")
+async def api_voice_typing(body: dict, auth_user = Depends(require_auth)):
+    from modules.automation import type_text
+    return {"result": type_text(body.get("text", ""))}
+
+@agent_router.post("/reminders/add")
+async def api_add_reminder(body: dict, auth_user = Depends(require_auth)):
+    from modules.calendar_reminders import add_reminder
+    return {"result": add_reminder(body.get("title", ""), body.get("time", ""))}
+
+@agent_router.get("/reminders/list")
+async def api_list_reminders(auth_user = Depends(require_auth)):
+    from modules.calendar_reminders import get_pending_reminders
+    return {"reminders": get_pending_reminders()}
+
 # ── Wake word ──────────────────────────────────────────────────────────────────
 @agent_router.post("/wake/trigger")
 async def wake_trigger(req: WakeTrigger):
@@ -367,11 +416,13 @@ async def unmute():
 async def create_task(req: TaskRequest, auth_user = Depends(require_auth)):
     task = Task(str(uuid.uuid4())[:8], req.description)
     task_queue.append(task)
+    save_task(task.id, task.description, "queued")
     asyncio.create_task(_run_task(task))
     return {"id": task.id, "status": "queued"}
 
 async def _run_task(task):
     task.status = "running"
+    update_task_status(task.id, "running")
     try:
         search_results = await _do_search(task.description)
         async with httpx.AsyncClient(timeout=30) as c:
@@ -382,9 +433,11 @@ async def _run_task(task):
             })
         task.result = r.json()["choices"][0]["message"]["content"]
         task.status = "done"
+        update_task_status(task.id, "done", task.result)
     except Exception as e:
         task.result = str(e)
         task.status = "failed"
+        update_task_status(task.id, "failed", task.result)
     finally:
         if task in task_queue:
             task_queue.remove(task)
@@ -392,9 +445,10 @@ async def _run_task(task):
 
 @agent_router.get("/tasks")
 async def get_tasks():
+    db_tasks = db_get_all_tasks()
     return {
         "queued": [{"id": t.id, "description": t.description, "status": t.status} for t in task_queue],
-        "completed": [{"id": t.id, "description": t.description, "status": t.status, "result": t.result}
+        "completed": db_tasks if db_tasks else [{"id": t.id, "description": t.description, "status": t.status, "result": t.result}
                       for t in completed_tasks[-10:]]
     }
 

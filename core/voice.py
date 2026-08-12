@@ -8,6 +8,9 @@ import subprocess
 import threading
 import re
 import os
+import shutil
+import tempfile
+import platform
 import urllib.request
 import urllib.error
 import json
@@ -16,6 +19,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+IS_WINDOWS = platform.system() == "Windows"
 VOICE_DIR = Path(__file__).parent.parent / "data" / "voice"
 PIPER_MODEL = VOICE_DIR / "en_US-ryan-high.onnx"
 ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
@@ -62,72 +66,82 @@ def _speak_elevenlabs(text: str) -> bool:
         with urllib.request.urlopen(req, timeout=10) as response:
             audio_data = response.read()
 
-        # Play via ffplay (silent) or aplay
-        ffplay = subprocess.run(
-            ["which", "ffplay"], capture_output=True
-        ).returncode == 0
+        tmp_dir = Path(tempfile.gettempdir())
+        tmp_file = tmp_dir / "spidey_speech.mp3"
+        tmp_file.write_bytes(audio_data)
 
-        if ffplay:
-            proc = subprocess.Popen(
-                ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", "-"],
-                stdin=subprocess.PIPE
+        if shutil.which("ffplay"):
+            subprocess.run(
+                ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", str(tmp_file)],
+                stderr=subprocess.DEVNULL
             )
-            proc.stdin.write(audio_data)
-            proc.stdin.close()
-            proc.wait()
+            return True
+
+        if IS_WINDOWS:
+            ps_cmd = f"(New-Object Media.MediaPlayer).Open('{tmp_file}'); (New-Object Media.MediaPlayer).Play()"
+            # Use PowerShell WMP player via Start-Process or wmplayer
+            res = subprocess.run(["powershell", "-c", f"$wm = New-Object -ComObject WMPlayer.OCX; $m = $wm.newMedia('{tmp_file}'); $wm.currentPlaylist.appendItem($m); $wm.controls.play(); Start-Sleep -s 3"], capture_output=True)
+            return True
         else:
-            # fallback: save to tmp and play with mpg123 or aplay
-            tmp = Path("/tmp/spidey_speech.mp3")
-            tmp.write_bytes(audio_data)
             for player in ["mpg123", "mpv", "mplayer"]:
-                if subprocess.run(["which", player], capture_output=True).returncode == 0:
-                    subprocess.run([player, "-q", str(tmp)], check=False)
-                    break
+                if shutil.which(player):
+                    subprocess.run([player, "-q", str(tmp_file)], check=False)
+                    return True
         return True
 
-    except urllib.error.URLError:
-        return False  # offline — fall back to piper
     except Exception:
         return False
 
 def _speak_piper(text: str) -> bool:
     """Fallback: Piper TTS — natural but flat."""
+    if not PIPER_MODEL.exists():
+        return False
     try:
+        tmp_dir = Path(tempfile.gettempdir())
+        wav_file = tmp_dir / "spidey_piper.wav"
+        
         piper = subprocess.Popen(
             ["python", "-m", "piper",
              "--model", str(PIPER_MODEL),
-             "--output-raw",
+             "--output_file", str(wav_file),
              "--length-scale", "1.1",
              "--noise-scale", "0.8",
              "--noise-w", "0.9",
             ],
             stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL
         )
-        aplay = subprocess.Popen(
-            ["aplay", "-r", "22050", "-f", "S16_LE", "-t", "raw", "-"],
-            stdin=piper.stdout,
-            stderr=subprocess.DEVNULL
-        )
-        piper.stdin.write(text.encode())
-        piper.stdin.close()
-        piper.stdout.close()
-        aplay.wait()
-        return True
+        piper.communicate(input=text.encode(), timeout=10)
+
+        if wav_file.exists():
+            if shutil.which("aplay"):
+                subprocess.run(["aplay", "-q", str(wav_file)], stderr=subprocess.DEVNULL)
+            elif IS_WINDOWS:
+                import winsound
+                winsound.PlaySound(str(wav_file), winsound.SND_FILENAME | winsound.SND_ASYNC)
+            return True
+        return False
     except Exception:
         return False
 
 def _speak_espeak(text: str):
-    """Last resort fallback."""
-    try:
-        subprocess.run([
-            "espeak-ng", "-v", "en-gb+m3",
-            "-s", "155", "-p", "55", "-a", "180",
-            text
-        ], check=False, stderr=subprocess.DEVNULL)
-    except FileNotFoundError:
-        pass
+    """Last resort fallback: espeak or Windows SAPI."""
+    if shutil.which("espeak-ng") or shutil.which("espeak"):
+        cmd = "espeak-ng" if shutil.which("espeak-ng") else "espeak"
+        try:
+            subprocess.run([cmd, "-v", "en-gb+m3", "-s", "155", text], check=False, stderr=subprocess.DEVNULL)
+            return
+        except Exception:
+            pass
+
+    if IS_WINDOWS:
+        try:
+            safe_text = text.replace("'", "''")
+            ps_script = f"Add-Type -AssemblyName System.Speech; $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer; $synth.Speak('{safe_text}')"
+            subprocess.run(["powershell", "-Command", ps_script], stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
 
 VOICE_MUTED = False
 
@@ -146,3 +160,4 @@ def speak(text: str):
                 _speak_espeak(clean)
 
     threading.Thread(target=_run, daemon=True).start()
+

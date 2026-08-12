@@ -108,6 +108,13 @@ def _init_db():
                         value TEXT,
                         updated_at TEXT
                     );
+                    CREATE TABLE IF NOT EXISTS tasks (
+                        id TEXT PRIMARY KEY,
+                        description TEXT,
+                        status TEXT,
+                        result TEXT,
+                        created_at TEXT
+                    );
                 """)
                 conn.commit()
         finally:
@@ -132,6 +139,13 @@ def _init_db():
                 key TEXT PRIMARY KEY,
                 value TEXT,
                 updated_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS tasks (
+                id TEXT PRIMARY KEY,
+                description TEXT,
+                status TEXT,
+                result TEXT,
+                created_at TEXT
             );
         """)
         conn.commit()
@@ -233,13 +247,34 @@ def build_memory_context(user_message: str) -> str:
         parts.append(f"[OWNER PROFILE]\n{lines}")
     return "\n\n".join(parts)
 
+# ── Tasks ──────────────────────────────────────────────────────────────────────
+def save_task(task_id: str, description: str, status: str = "queued", result: str = "") -> str:
+    ts = datetime.now().isoformat()
+    if USE_POSTGRES:
+        query = "INSERT INTO tasks (id, description, status, result, created_at) VALUES (?,?,?,?,?) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, result = EXCLUDED.result"
+    else:
+        query = "INSERT OR REPLACE INTO tasks (id, description, status, result, created_at) VALUES (?,?,?,?,?)"
+    db.execute(query, (task_id, description, status, result, ts))
+    return task_id
+
+def get_all_tasks() -> List[Dict]:
+    rows = db.fetchall("SELECT id, description, status, result, created_at FROM tasks ORDER BY created_at DESC")
+    return [{"id": r["id"], "description": r["description"], "status": r["status"], "result": r["result"], "created_at": r["created_at"]} for r in rows]
+
+def update_task_status(task_id: str, status: str, result: str = ""):
+    query = "UPDATE tasks SET status=?, result=? WHERE id=?"
+    db.execute(query, (status, result, task_id))
+
 # ── Stats ──────────────────────────────────────────────────────────────────────
 def get_stats() -> Dict:
     convs = db.fetchone("SELECT COUNT(*) as cnt FROM conversations")
     facts = db.fetchone("SELECT COUNT(*) as cnt FROM facts")
     prof = db.fetchone("SELECT COUNT(*) as cnt FROM profile")
+    tsks = db.fetchone("SELECT COUNT(*) as cnt FROM tasks")
     return {
         "conversations": convs["cnt"] if convs else 0,
         "facts": facts["cnt"] if facts else 0,
-        "profile_keys": prof["cnt"] if prof else 0
+        "profile_keys": prof["cnt"] if prof else 0,
+        "tasks": tsks["cnt"] if tsks else 0
     }
+
