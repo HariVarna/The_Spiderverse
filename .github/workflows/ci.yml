@@ -1,0 +1,55 @@
+name: ARACHNOS CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Compile check
+        run: python -m compileall -q core modules main.py
+
+      - name: Lint (Ruff)
+        run: ruff check core modules main.py tests --select E9,F63,F7,F82
+
+      - name: Secret hygiene check
+        run: |
+          python -c "
+          import pathlib, re, sys
+          bad = []
+          for p in pathlib.Path('.').rglob('*.py'):
+              if '.venv' in p.parts: continue
+              txt = p.read_text(encoding='utf-8', errors='ignore')
+              if re.search(r'(gsk_|xai-)[A-Za-z0-9]{20,}', txt):
+                  bad.append(str(p))
+          if bad:
+              print('Potential hardcoded secrets in:', bad)
+              sys.exit(1)
+          print('No hardcoded API keys detected.')
+          "
+
+      - name: Run automated test suite
+        env:
+          HOST: "127.0.0.1"
+          SPIDEY_ENV: "development"
+        run: pytest -v tests/

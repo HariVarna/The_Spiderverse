@@ -8,6 +8,7 @@ import threading
 import uuid
 from datetime import datetime
 from typing import List, Dict
+from core.logging_config import logger
 from core.memory import db, USE_POSTGRES
 from core.voice import speak
 
@@ -71,8 +72,8 @@ def _reminder_loop():
     while True:
         try:
             check_and_trigger_reminders()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning("Reminder loop error: %s", e)
         time.sleep(15)
 
 def start_reminder_scheduler():

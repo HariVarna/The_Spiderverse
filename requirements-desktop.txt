@@ -1,0 +1,6 @@
+# Optional desktop capabilities (screen capture, GUI automation, wake-word STT)
+Pillow>=10.0.0
+mss>=9.0.1
+pyautogui>=0.9.54
+SpeechRecognition>=3.10.4
+PyAudio>=0.2.14

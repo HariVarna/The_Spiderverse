@@ -1,7 +1,8 @@
 """
-SPIDEY — Main Server (Security-Hardened)
+SPIDEY — Main Server (Security-Hardened, Lifespan Managed)
 """
 
+from contextlib import asynccontextmanager
 import os
 os.environ["PYTHONWARNINGS"] = "ignore"
 import uvicorn
@@ -13,16 +14,37 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from core.agent import agent_router
 from core.config import settings
+from core.diagnostics import run_diagnostics
+from core.logging_config import logger
+from core.voice import stop_speaking
 
 # Validate security configuration on import/startup (fail closed in LAN/prod mode)
 settings.validate_security_config()
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    diag = run_diagnostics()
+    logger.info(
+        "ARACHNOS starting on %s:%s (%s, db=%s v%s)",
+        diag["host"],
+        diag["port"],
+        diag["platform"],
+        diag["db_backend"],
+        diag["schema_version"],
+    )
+    yield
+    stop_speaking()
+    logger.info("ARACHNOS shutdown complete.")
+
+
 app = FastAPI(
     title="SPIDEY",
-    version="4.1.0",
+    version="4.2.0",
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -34,7 +56,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -80,24 +102,24 @@ if __name__ == "__main__":
     try:
         from modules.wake import start_wake_listener
         start_wake_listener()
-        print("[SPIDEY] Wake word listener active")
+        logger.info("Wake word listener initialized")
     except Exception as e:
-        print(f"[SPIDEY] Wake word unavailable: {e}")
+        logger.warning("Wake word unavailable: %s", e)
 
     # Start Telegram bot
     try:
         from modules.telegram_bot import start_telegram_bot
         start_telegram_bot()
     except Exception as e:
-        print(f"[SPIDEY] Telegram bot unavailable: {e}")
+        logger.warning("Telegram bot unavailable: %s", e)
 
     # Start Reminder scheduler
     try:
         from modules.calendar_reminders import start_reminder_scheduler
         start_reminder_scheduler()
-        print("[SPIDEY] Reminder scheduler active")
+        logger.info("Reminder scheduler active")
     except Exception as e:
-        print(f"[SPIDEY] Reminder scheduler error: {e}")
+        logger.warning("Reminder scheduler error: %s", e)
 
     speak("Spidey online. Security systems active. All systems go, boss.")
     uvicorn.run("main:app", host=settings.HOST, port=settings.PORT, reload=False)
