@@ -149,12 +149,13 @@ def open_app(app_name: str) -> str:
     for key, cmds in SYSTEM_APPS.items():
         if key in target:
             for cmd in cmds:
-                if shutil.which(cmd) or IS_WINDOWS:
+                resolved = shutil.which(cmd)
+                if resolved or IS_WINDOWS:
                     try:
-                        if IS_WINDOWS:
-                            os.startfile(cmd) if os.path.exists(cmd) else subprocess.Popen(cmd, shell=True)
+                        if IS_WINDOWS and os.path.exists(cmd):
+                            os.startfile(cmd)
                         else:
-                            subprocess.Popen([cmd], stderr=subprocess.DEVNULL)
+                            subprocess.Popen([resolved or cmd], stderr=subprocess.DEVNULL)
                         return f"Launched {key.title()}, boss."
                     except Exception:
                         continue
@@ -167,9 +168,12 @@ def open_app(app_name: str) -> str:
     return f"Could not find app or web shortcut for '{app_name}'."
 
 def open_url(url: str) -> str:
+    clean = url.strip()
+    if not (clean.startswith("http://") or clean.startswith("https://")):
+        return "[DENIED] Only http:// and https:// URLs are allowed."
     try:
-        webbrowser.open(url)
-        return f"Opened {url} in browser."
+        webbrowser.open(clean)
+        return f"Opened {clean} in browser."
     except Exception as e:
         return f"[ERROR] {e}"
 
@@ -178,54 +182,3 @@ def get_available_apps() -> dict:
         "browser_apps": list(BROWSER_APPS.keys()),
         "system_apps": list(SYSTEM_APPS.keys())
     }
-
-    name = app_name.lower().strip()
-
-    # Media control commands
-    if any(x in name for x in ["pause", "stop music", "stop playing"]):
-        return play_pause()
-    if any(x in name for x in ["next song", "next track", "skip"]):
-        return next_track()
-    if any(x in name for x in ["previous", "prev song", "last song"]):
-        return prev_track()
-    if "now playing" in name or "what's playing" in name:
-        return get_now_playing()
-
-    # Browser apps
-    for key, url in BROWSER_APPS.items():
-        if key in name or name in key:
-            try:
-                subprocess.Popen(["xdg-open", url], stderr=subprocess.DEVNULL)
-                return f"Opening {key.capitalize()} in browser..."
-            except Exception as e:
-                return f"[ERROR] {e}"
-
-    # System apps
-    for key, cmd in SYSTEM_APPS.items():
-        if key in name:
-            try:
-                subprocess.Popen(cmd, stderr=subprocess.DEVNULL)
-                return f"Opening {key}..."
-            except Exception as e:
-                return f"[ERROR] {e}"
-
-    # Try direct launch
-    try:
-        subprocess.Popen([name], stderr=subprocess.DEVNULL)
-        return f"Launching {name}..."
-    except Exception:
-        return f"[NOT FOUND] Don't know how to open '{app_name}'."
-
-def open_url(url: str) -> str:
-    if not url.startswith("http"):
-        url = "https://" + url
-    try:
-        subprocess.Popen(["xdg-open", url], stderr=subprocess.DEVNULL)
-        return f"Opening {url}..."
-    except Exception as e:
-        return f"[ERROR] {e}"
-
-def get_available_apps() -> str:
-    browser = ", ".join(BROWSER_APPS.keys())
-    media = "play/pause, next, previous, stop, now playing, volume"
-    return f"Browser apps: {browser}\nMedia controls: {media}"

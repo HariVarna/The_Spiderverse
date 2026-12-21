@@ -192,8 +192,8 @@ def _poll_loop():
                 if not text or not chat_id:
                     continue
 
-                # Security — only respond to configured User ID
-                if ALLOWED_ID and user_id != ALLOWED_ID:
+                # Security — fail closed: only respond to configured User ID
+                if not ALLOWED_ID or user_id != ALLOWED_ID:
                     _send(chat_id, "🚫 Unauthorized. This is a private bot.")
                     continue
 

@@ -51,6 +51,22 @@ async function doLogin() {
   }
 }
 
+async function doLogout() {
+  if (presentingScreen) {
+    await toggleScreenPresent();
+  }
+  if (authToken) {
+    try {
+      await fetch(`${API}/auth/logout`, {
+        method: 'POST',
+        headers: {'Authorization': `Bearer ${authToken}`}
+      });
+    } catch(_) {}
+  }
+  authToken = '';
+  showLoginModal();
+}
+
 function showLoginModal() {
   document.getElementById('login-overlay').classList.add('active');
   document.getElementById('login-pass').focus();
@@ -84,9 +100,25 @@ function ts() { return new Date().toLocaleTimeString('en-GB',{hour:'2-digit',min
 
 function renderFormattedText(text) {
   try {
-    const html = marked.parse(text);
+    const rawHtml = marked.parse(text);
+    const cleanHtml = (typeof DOMPurify !== 'undefined')
+      ? DOMPurify.sanitize(rawHtml, {
+          ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#)/i,
+          FORBID_TAGS: ['style', 'iframe', 'object', 'embed', 'form', 'input'],
+          FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'style']
+        })
+      : escapeHtml(text);
     const temp = document.createElement('div');
-    temp.innerHTML = html;
+    temp.innerHTML = cleanHtml;
+    temp.querySelectorAll('a').forEach(a => {
+      const href = a.getAttribute('href') || '';
+      if (!/^(https?:|mailto:|#)/i.test(href)) {
+        a.removeAttribute('href');
+      } else {
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener noreferrer');
+      }
+    });
     temp.querySelectorAll('pre').forEach(pre => {
       const code = pre.querySelector('code');
       const lang = code ? (code.className.match(/language-(\w+)/) || [])[1] || 'code' : 'code';
@@ -94,7 +126,7 @@ function renderFormattedText(text) {
       wrapper.className = 'code-block-wrapper';
       wrapper.innerHTML = `
         <div class="code-header">
-          <span>[${lang.toUpperCase()}]</span>
+          <span>[${escapeHtml(lang.toUpperCase())}]</span>
           <button class="copy-btn" onclick="copyCode(this)">[COPY]</button>
         </div>`;
       pre.parentNode.insertBefore(wrapper, pre);
@@ -102,7 +134,7 @@ function renderFormattedText(text) {
     });
     return temp.innerHTML;
   } catch(e) {
-    return text;
+    return escapeHtml(text);
   }
 }
 
@@ -259,8 +291,8 @@ async function loadMemory() {
     html += `<div class="mem-section">
       <div class="mem-lbl">MEMORY METRICS</div>
       <div class="profile-grid">
-        <div class="profile-item"><div class="profile-key">conversations</div><div class="profile-val">${stats.conversations}</div></div>
-        <div class="profile-item"><div class="profile-key">facts remembered</div><div class="profile-val">${stats.facts}</div></div>
+        <div class="profile-item"><div class="profile-key">conversations</div><div class="profile-val">${escapeHtml(String(stats.conversations))}</div></div>
+        <div class="profile-item"><div class="profile-key">facts remembered</div><div class="profile-val">${escapeHtml(String(stats.facts))}</div></div>
       </div>
     </div>`;
 
@@ -272,7 +304,7 @@ async function loadMemory() {
     } else {
       html += `<div class="profile-grid">`;
       profKeys.forEach(k => {
-        html += `<div class="profile-item"><div class="profile-key">${k}</div><div class="profile-val">${profile[k].value}</div></div>`;
+        html += `<div class="profile-item"><div class="profile-key">${escapeHtml(k)}</div><div class="profile-val">${escapeHtml(String(profile[k].value))}</div></div>`;
       });
       html += `</div>`;
     }
@@ -285,9 +317,9 @@ async function loadMemory() {
     } else {
       facts.forEach(f => {
         html += `<div class="mem-item">
-          <div class="mem-cat">[${f.category.toUpperCase()}]</div>
-          <div class="mem-text">${f.fact}</div>
-          <div class="mem-date">${f.timestamp}</div>
+          <div class="mem-cat">[${escapeHtml(String(f.category).toUpperCase())}]</div>
+          <div class="mem-text">${escapeHtml(String(f.fact))}</div>
+          <div class="mem-date">${escapeHtml(String(f.timestamp))}</div>
         </div>`;
       });
     }
@@ -295,7 +327,7 @@ async function loadMemory() {
 
     body.innerHTML = html;
   } catch(e) {
-    body.innerHTML = `<div class="mem-empty">[ERROR] ${e.message}</div>`;
+    body.innerHTML = `<div class="mem-empty">[ERROR] ${escapeHtml(e.message)}</div>`;
   }
 }
 
@@ -309,9 +341,9 @@ async function loadTasks() {
     if (!all.length) { list.innerHTML = '<div class="mem-empty">Task queue is clear.</div>'; return; }
     list.innerHTML = all.map(t => `
       <div class="mem-item">
-        <div class="mem-cat">#${t.id} &nbsp;·&nbsp; ${t.status.toUpperCase()}</div>
-        <div class="mem-text">${t.description}</div>
-        ${t.result ? `<div class="mem-date" style="color:var(--txt)">Result: ${t.result}</div>` : ''}
+        <div class="mem-cat">#${escapeHtml(String(t.id))} &nbsp;·&nbsp; ${escapeHtml(String(t.status).toUpperCase())}</div>
+        <div class="mem-text">${escapeHtml(String(t.description))}</div>
+        ${t.result ? `<div class="mem-date" style="color:var(--txt)">Result: ${escapeHtml(String(t.result))}</div>` : ''}
       </div>`).join('');
   } catch(e) {}
 }
@@ -319,11 +351,17 @@ async function loadTasks() {
 // ── Status ─────────────────────────────────────────────────────────────────────
 async function updateStatus() {
   try {
-    const res = await fetch(`${API}/status`);
-    const d = await res.json();
-    if (d.requires_auth && !authToken) {
-      showLoginModal();
+    if (!authToken) {
+      const cfg = await fetch(`${API}/auth/config`);
+      if (cfg.ok) {
+        const c = await cfg.json();
+        if (c.requires_auth) showLoginModal();
+      }
+      return;
     }
+    const res = await authFetch(`${API}/status`);
+    if (!res.ok) return;
+    const d = await res.json();
     document.getElementById('sb-mem').textContent = d.memory.conversations;
     document.getElementById('sb-queue').textContent = d.queue_depth;
     document.getElementById('sb-model').textContent = d.model?.split('-').slice(0,3).join('-') || 'Llama-3.3';
@@ -438,31 +476,60 @@ if ('serviceWorker' in navigator) {
 // ── Screen Presentation Mode ───────────────────────────────────────────────────
 let presentingScreen = false;
 let presentInterval = null;
+let lastScreenObjectUrl = null;
 
-function toggleScreenPresent() {
+async function toggleScreenPresent() {
   presentingScreen = !presentingScreen;
   const btn = document.getElementById('present-btn');
   const box = document.getElementById('screen-present-box');
   const img = document.getElementById('screen-preview-img');
 
   if (presentingScreen) {
+    const consentRes = await authFetch(`${API}/vision/consent`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({active: true})
+    });
+    if (!consentRes.ok) {
+      presentingScreen = false;
+      return;
+    }
     btn.textContent = '[PRESENTING SCREEN]';
     btn.classList.add('active');
     box.classList.add('active');
-    
-    // Refresh preview every 2 seconds
-    const updatePreview = () => {
+
+    const updatePreview = async () => {
       if (!presentingScreen) return;
-      img.src = `${API}/vision/screenshot?t=${Date.now()}`;
+      try {
+        const res = await authFetch(`${API}/vision/screenshot`);
+        if (!res.ok) return;
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        if (lastScreenObjectUrl) URL.revokeObjectURL(lastScreenObjectUrl);
+        lastScreenObjectUrl = url;
+        img.src = url;
+      } catch(_) {}
     };
-    updatePreview();
+    await updatePreview();
     presentInterval = setInterval(updatePreview, 2000);
-    addMsg('SPIDEY', '🔴 Screen presentation mode active, boss! I can see your screen in real time.');
+    addMsg('SPIDEY', 'Screen presentation mode active, boss. I can see your screen.');
   } else {
     btn.textContent = '[PRESENT SCREEN]';
     btn.classList.remove('active');
     box.classList.remove('active');
     if (presentInterval) clearInterval(presentInterval);
+    if (lastScreenObjectUrl) {
+      URL.revokeObjectURL(lastScreenObjectUrl);
+      lastScreenObjectUrl = null;
+    }
+    img.removeAttribute('src');
+    if (authToken) {
+      authFetch(`${API}/vision/consent`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({active: false})
+      }).catch(() => {});
+    }
   }
 }
 

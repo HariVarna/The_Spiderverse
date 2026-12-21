@@ -127,5 +127,31 @@
 ### SEC-11: External CDN Scripts Without Subresource Integrity (SRI)
 - **Severity:** **Low**
 - **Location:** `ui/index.html` (lines 11–13)
-- **Problem:** Loads `marked.min.js`, `highlight.min.js`, and `atom-one-dark.min.css` from `cdn.jsdelivr.net` without `integrity` attributes.
-- **Remediation:** Pin exact versions with SRI `integrity="..."` hashes or vendor assets locally under `ui/vendor/`.
+- **Problem:** Loads `marked.min.js`, `highlight.min.js`, `dompurify.min.js`, and `atom-one-dark.min.css` from `cdn.jsdelivr.net` without `integrity` attributes.
+- **Remediation:** Pin exact versions with SRI `integrity="..."` hashes or vendor assets locally under `ui/vendor/` (planned for Phase 4 / offline bundle).
+
+---
+
+## 3. Phase 1 Remediation Status & Verification
+
+**Verification Command:** `.\.venv\Scripts\python.exe -m pytest -v tests/test_security.py`  
+**Result:** **37 passed** (exit code `0`)
+
+| ID | Finding | Status | Verification Evidence |
+|---|---|---|---|
+| SEC-01 | Unauthenticated `/api/vision/screenshot` & screen privacy | **Fixed** | `test_screen_capture_requires_auth_and_consent`, `test_protected_endpoints_reject_unauthenticated` |
+| SEC-02 | Hardcoded `WEB_PASSWORD` (`spidey123`) & `SECRET_KEY` | **Fixed** | `test_missing_production_and_lan_secrets_fail_closed` |
+| SEC-03 | Unauthenticated `/api/status`, `/api/tasks`, `/api/history`, `/api/voice/*`, `/api/wake/*` | **Fixed** | `test_protected_endpoints_reject_unauthenticated` (27 route cases) |
+| SEC-04 | Stored/Reflected XSS in `ui/app.js` | **Fixed** | `test_frontend_xss_sanitization_present` (DOMPurify + `escapeHtml` + URI allowlist) |
+| SEC-05 | JWT in URL query parameter (`?access_token=`) | **Fixed** | `test_expired_invalid_and_revoked_tokens` |
+| SEC-06 | Wildcard CORS (`*`) & missing `TrustedHostMiddleware` | **Fixed** | `test_cors_blocks_untrusted_origin_and_allows_local` |
+| SEC-07 | No brute-force protection on `/api/auth/login` | **Fixed** | `test_login_brute_force_rate_limit` (`429` + `Retry-After`) |
+| SEC-08 | PowerShell / `SendKeys` / `shell=True` command risks | **Fixed** | `test_dangerous_automation_requires_confirmation_and_escapes`, `test_automation_endpoint_requires_confirm` |
+| SEC-09 | Telegram `ALLOWED_ID` fail-open edge case | **Fixed** | `modules/telegram_bot.py` (`if not ALLOWED_ID or user_id != ALLOWED_ID`) |
+| SEC-10 | Unchecked `folder` in `search_files` & path traversal oracle | **Fixed** | `test_path_traversal_and_url_validation` |
+| SEC-11 | External CDN scripts without SRI hashes | **Remaining (Low)** | Deferred to local asset bundling / Phase 4 |
+
+### Remaining Risks & Operational Notes
+- **Local `.env` migration:** Because `HOST` now defaults to `127.0.0.1` and LAN/production mode fails closed without an explicit `WEB_PASSWORD`, existing `.env` files that still have `HOST=0.0.0.0` without `WEB_PASSWORD` will intentionally refuse to start until either `HOST=127.0.0.1` is set or a strong `WEB_PASSWORD` is configured.
+- **In-memory revocation/rate-limit stores:** `_REVOKED_JTIS` and `_FAILED_LOGINS` in `core/auth.py` reset on server restart (acceptable for single-node local deployment; if multi-worker deployment is introduced, move to shared storage).
+- **External CDN scripts (`SEC-11`):** `marked`, `highlight.js`, and `DOMPurify` are loaded from `cdn.jsdelivr.net` without SRI hashes; local vendoring is recommended for strict offline/air-gapped security.

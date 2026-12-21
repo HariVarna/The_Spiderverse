@@ -22,10 +22,13 @@ WHITELIST = [
 ]
 
 def _is_allowed(path: Path) -> bool:
-    path = path.resolve()
+    try:
+        resolved = path.resolve(strict=False)
+    except OSError:
+        return False
     for w in WHITELIST:
         try:
-            if path.is_relative_to(w.resolve()):
+            if resolved.is_relative_to(w.resolve(strict=False)):
                 return True
         except OSError:
             continue
@@ -33,8 +36,14 @@ def _is_allowed(path: Path) -> bool:
 
 def search_files(query: str, folder: str = None) -> str:
     """Search for files by name across whitelisted folders."""
+    if folder:
+        target = Path(folder).expanduser()
+        if not _is_allowed(target):
+            return "[DENIED] Folder is outside whitelisted directories."
+        folders = [target.resolve(strict=False)]
+    else:
+        folders = WHITELIST
     results = []
-    folders = [Path(folder)] if folder else WHITELIST
     query_lower = query.lower()
     for folder_path in folders:
         if not folder_path.exists():
@@ -60,13 +69,13 @@ def search_files(query: str, folder: str = None) -> str:
 
 def open_file(path_str: str) -> str:
     """Open a file using the system default app."""
-    path = Path(path_str).expanduser().resolve()
+    path = Path(path_str).expanduser().resolve(strict=False)
+    if not _is_allowed(path):
+        return f"[DENIED] {path} is outside whitelisted folders."
     if not path.exists():
         # Try searching for it
         results = search_files(path_str)
         return f"File not found directly. Search results:\n{results}"
-    if not _is_allowed(path):
-        return f"[DENIED] {path} is outside whitelisted folders."
     try:
         if os.name == 'nt':
             os.startfile(str(path))
@@ -105,11 +114,11 @@ def list_folder(folder_str: str = "Downloads") -> str:
 
 def read_file(path_str: str, max_chars: int = 2000) -> str:
     """Read a text file and return its contents."""
-    path = Path(path_str).expanduser().resolve()
-    if not path.exists():
-        return f"File not found: {path_str}"
+    path = Path(path_str).expanduser().resolve(strict=False)
     if not _is_allowed(path):
         return f"[DENIED] Outside whitelisted folders."
+    if not path.exists():
+        return f"File not found: {path_str}"
     mime, _ = mimetypes.guess_type(str(path))
     if mime and not mime.startswith("text"):
         return f"[SKIP] {path.name} is not a text file ({mime})."
@@ -123,11 +132,11 @@ def read_file(path_str: str, max_chars: int = 2000) -> str:
 
 def get_file_info(path_str: str) -> str:
     """Get info about a file."""
-    path = Path(path_str).expanduser().resolve()
-    if not path.exists():
-        return f"File not found: {path_str}"
+    path = Path(path_str).expanduser().resolve(strict=False)
     if not _is_allowed(path):
         return f"[DENIED] Outside whitelisted folders."
+    if not path.exists():
+        return f"File not found: {path_str}"
     stat = path.stat()
     modified = datetime.fromtimestamp(stat.st_mtime).strftime("%d %b %Y %H:%M")
     size = stat.st_size

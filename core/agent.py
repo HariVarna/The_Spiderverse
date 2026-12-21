@@ -12,12 +12,21 @@ from collections import deque
 from typing import AsyncGenerator
 
 import httpx
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
 from fastapi.responses import StreamingResponse, Response
 from pydantic import BaseModel
 
 from core.config import settings
-from core.auth import require_auth, verify_password, create_access_token
+from core.auth import (
+    require_auth,
+    verify_password,
+    create_access_token,
+    revoke_token,
+    extract_bearer_token,
+    check_login_rate_limit,
+    record_failed_login,
+    clear_failed_logins,
+)
 from core.voice import speak
 from core.memory import (
     save_conversation, build_memory_context,
@@ -39,6 +48,7 @@ task_queue = deque()
 completed_tasks = []
 _start_time = datetime.now()
 wake_last_trigger = None
+_screen_consent_active = False
 
 class ChatRequest(BaseModel):
     message: str
@@ -166,12 +176,14 @@ def _detect_action(msg: str) -> str | None:
         from modules.vision import analyze_screen
         return analyze_screen("Describe what is currently visible on the screen and key details.")
 
-    # Voice Typing / Automation
+    # Voice Typing / Automation — requires explicit confirmation (never auto-execute from chat)
     if msg_lower.startswith("type ") or msg_lower.startswith("type out "):
         text_to_type = re.sub(r"^(?:type out|type)\s+", "", msg, flags=re.IGNORECASE).strip()
         if text_to_type:
-            from modules.automation import type_text
-            return type_text(text_to_type)
+            return (
+                f"[CONFIRMATION REQUIRED] Automated typing is restricted by security policy. "
+                f"Use the confirmed automation endpoint (/api/automation/type with confirm=true) to type {len(text_to_type)} characters."
+            )
 
     # Reminders
     if "remind me to" in msg_lower:
@@ -211,19 +223,37 @@ async def _do_search(message: str) -> str | None:
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(None, search_web, message)
 
+@agent_router.get("/auth/config")
+async def auth_config():
+    """Public endpoint: reports whether authentication is enabled (always true)."""
+    return {"requires_auth": True}
+
 @agent_router.post("/auth/login", response_model=LoginResponse)
-async def login(req: LoginRequest):
+async def login(req: LoginRequest, request: Request):
+    """Public endpoint: rate-limited password login returning a signed JWT."""
+    client_ip = request.client.host if request.client else "unknown"
+    check_login_rate_limit(client_ip)
     if not verify_password(req.password):
+        record_failed_login(client_ip)
         raise HTTPException(status_code=401, detail="Invalid password")
+    clear_failed_logins(client_ip)
     token = create_access_token({"sub": settings.OWNER_NAME})
     return LoginResponse(token=token, status="authenticated", owner=settings.OWNER_NAME)
+
+@agent_router.post("/auth/logout")
+async def logout(request: Request, auth_user = Depends(require_auth)):
+    """Revoke the current Bearer token."""
+    token = extract_bearer_token(request)
+    if token:
+        revoke_token(token)
+    return {"status": "logged_out"}
 
 @agent_router.get("/auth/check")
 async def check_auth(auth_user = Depends(require_auth)):
     return {"authenticated": True, "owner": settings.OWNER_NAME}
 
 @agent_router.get("/status", response_model=StatusResponse)
-async def get_status():
+async def get_status(auth_user = Depends(require_auth)):
     uptime = datetime.now() - _start_time
     h, r = divmod(int(uptime.total_seconds()), 3600)
     m = r // 60
@@ -347,18 +377,41 @@ async def api_notion_databases(auth_user = Depends(require_auth)):
     return {"databases": list_databases()}
 
 # ── Vision & Automation ────────────────────────────────────────────────────────
+class VisionConsentRequest(BaseModel):
+    active: bool
+
+@agent_router.post("/vision/consent")
+async def api_vision_consent(req: VisionConsentRequest, auth_user = Depends(require_auth)):
+    """Explicitly start or stop screen-sharing consent."""
+    global _screen_consent_active
+    _screen_consent_active = bool(req.active)
+    return {"screen_consent": _screen_consent_active}
+
 @agent_router.get("/vision/screenshot")
-async def api_screenshot_vision():
+async def api_screenshot_vision(auth_user = Depends(require_auth)):
+    if not _screen_consent_active:
+        raise HTTPException(status_code=403, detail="Screen presentation is not active. Explicit consent required.")
     from modules.vision import capture_screen_bytes
     return Response(content=capture_screen_bytes(), media_type="image/jpeg")
 
 @agent_router.post("/vision/analyze")
-async def api_analyze_vision(prompt: str = "Describe what is on screen", auth_user = Depends(require_auth)):
+async def api_analyze_vision(
+    prompt: str = "Describe what is on screen",
+    consent: bool = False,
+    auth_user = Depends(require_auth),
+):
+    if not _screen_consent_active and not consent:
+        raise HTTPException(status_code=403, detail="Screen capture consent required.")
     from modules.vision import analyze_screen
     return {"analysis": analyze_screen(prompt)}
 
 @agent_router.post("/automation/type")
 async def api_voice_typing(body: dict, auth_user = Depends(require_auth)):
+    if not body.get("confirm"):
+        raise HTTPException(
+            status_code=403,
+            detail="Explicit confirmation (confirm=true) required for keyboard automation.",
+        )
     from modules.automation import type_text
     return {"result": type_text(body.get("text", ""))}
 
@@ -374,7 +427,7 @@ async def api_list_reminders(auth_user = Depends(require_auth)):
 
 # ── Wake word ──────────────────────────────────────────────────────────────────
 @agent_router.post("/wake/trigger")
-async def wake_trigger(req: WakeTrigger):
+async def wake_trigger(req: WakeTrigger, auth_user = Depends(require_auth)):
     global wake_last_trigger
     wake_last_trigger = datetime.now().isoformat()
     greeting = "Yeah boss, I'm here. What do you need?"
@@ -383,7 +436,7 @@ async def wake_trigger(req: WakeTrigger):
     return {"status": "triggered", "response": greeting}
 
 @agent_router.get("/wake/status")
-async def wake_status():
+async def wake_status(auth_user = Depends(require_auth)):
     return {"listening": True, "last_trigger": wake_last_trigger}
 
 # ── Memory ─────────────────────────────────────────────────────────────────────
@@ -410,12 +463,12 @@ async def memory_stats(auth_user = Depends(require_auth)):
 
 # ── Voice ──────────────────────────────────────────────────────────────────────
 @agent_router.post("/voice/mute")
-async def mute():
+async def mute(auth_user = Depends(require_auth)):
     import core.voice as v; v.VOICE_MUTED = True
     return {"status": "muted"}
 
 @agent_router.post("/voice/unmute")
-async def unmute():
+async def unmute(auth_user = Depends(require_auth)):
     import core.voice as v; v.VOICE_MUTED = False
     return {"status": "unmuted"}
 
@@ -456,7 +509,7 @@ async def _run_task(task):
         completed_tasks.append(task)
 
 @agent_router.get("/tasks")
-async def get_tasks():
+async def get_tasks(auth_user = Depends(require_auth)):
     db_tasks = db_get_all_tasks()
     return {
         "queued": [{"id": t.id, "description": t.description, "status": t.status} for t in task_queue],
@@ -465,7 +518,7 @@ async def get_tasks():
     }
 
 @agent_router.delete("/history")
-async def clear_history():
+async def clear_history(auth_user = Depends(require_auth)):
     conversation_history.clear()
     return {"status": "cleared"}
 
@@ -475,6 +528,7 @@ class SettingsUpdateRequest(BaseModel):
     GROQ_API_KEY: str = None
     ELEVENLABS_API_KEY: str = None
     TAVILY_API_KEY: str = None
+    NOTION_TOKEN: str = None
     TELEGRAM_BOT_TOKEN: str = None
     TELEGRAM_USER_ID: str = None
     WEB_PASSWORD: str = None
@@ -494,6 +548,7 @@ async def get_settings(auth_user = Depends(require_auth)):
         "GROQ_API_KEY": _mask_key(settings.GROQ_API_KEY),
         "ELEVENLABS_API_KEY": _mask_key(settings.ELEVENLABS_API_KEY),
         "TAVILY_API_KEY": _mask_key(settings.TAVILY_API_KEY),
+        "NOTION_TOKEN": _mask_key(settings.NOTION_TOKEN),
         "TELEGRAM_BOT_TOKEN": _mask_key(settings.TELEGRAM_BOT_TOKEN),
         "TELEGRAM_USER_ID": str(settings.TELEGRAM_USER_ID),
         "WEB_PASSWORD": "***" if settings.WEB_PASSWORD else "",
@@ -509,8 +564,11 @@ async def update_settings(req: SettingsUpdateRequest, auth_user = Depends(requir
             updates[k] = v
         elif k == "OWNER_NAME" and v is not None:
             updates[k] = v
-            
+
     if updates:
-        settings.update_env_and_settings(updates)
+        try:
+            settings.update_env_and_settings(updates)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
     return {"status": "success", "updated_keys": list(updates.keys())}
 

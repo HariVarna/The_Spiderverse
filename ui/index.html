@@ -7,9 +7,10 @@
 <link rel="manifest" href="/static/manifest.json">
 <meta name="theme-color" content="#050508">
 
-<!-- CDNs for Code & Markdown -->
+<!-- CDNs for Code, Markdown & HTML Sanitization -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/atom-one-dark.min.css">
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
 
 <!-- Custom Stylesheet -->
@@ -55,8 +56,9 @@
       <div class="sb-item" style="cursor:default"><span>Model</span><span class="sb-val" id="sb-model">Llama-3.3</span></div>
     </div>
 
-    <div style="margin-top:auto;padding:14px;">
+    <div style="margin-top:auto;padding:14px;display:flex;flex-direction:column;gap:8px;">
       <button class="btn-sm" style="width:100%" onclick="clearSession()">[CLEAR SESSION]</button>
+      <button class="btn-sm" style="width:100%;border-color:var(--red);color:var(--red-glow);" onclick="doLogout()">[LOGOUT]</button>
     </div>
   </aside>
 

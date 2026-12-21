@@ -149,9 +149,8 @@ def _speak_espeak(text: str):
 
     if IS_WINDOWS:
         try:
-            safe_text = text.replace("'", "''")
-            ps_script = f"Add-Type -AssemblyName System.Speech; $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer; $synth.Speak('{safe_text}')"
-            subprocess.run(["powershell", "-Command", ps_script], stderr=subprocess.DEVNULL)
+            ps_script = "Add-Type -AssemblyName System.Speech; $txt = [Console]::In.ReadToEnd(); $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer; $synth.Speak($txt)"
+            subprocess.run(["powershell", "-NoProfile", "-Command", ps_script], input=text, text=True, stderr=subprocess.DEVNULL)
         except Exception:
             pass
 

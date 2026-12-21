@@ -1,14 +1,15 @@
 """
 SPIDEY — Authentication & Security System
-Zero-dependency HMAC-SHA256 JWT Implementation & Password Auth
+PyJWT HS256 Authentication, Claim Validation, Token Revocation & Brute-Force Protection
 """
 
 import hmac
-import hashlib
-import base64
-import json
+import threading
 import time
+import uuid
 from typing import Optional
+
+import jwt
 from fastapi import Request, HTTPException, Security, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
@@ -16,94 +17,152 @@ from core.config import settings
 
 security = HTTPBearer(auto_error=False)
 
-def _b64url_encode(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b'=').decode('utf-8')
+JWT_ALGORITHM = "HS256"
+JWT_ISSUER = "arachnos"
+JWT_AUDIENCE = "arachnos-ui"
 
-def _b64url_decode(data: str) -> bytes:
-    padding = '=' * (4 - (len(data) % 4))
-    return base64.urlsafe_b64decode(data + padding)
+_LOCK = threading.Lock()
+_REVOKED_JTIS: dict[str, int] = {}
+_FAILED_LOGINS: dict[str, list[float]] = {}
 
-def create_access_token(payload: dict, expires_in_seconds: int = 86400 * 30) -> str:
-    """Create a signed JWT token using HMAC-SHA256."""
-    header = {"alg": "HS256", "typ": "JWT"}
+MAX_LOGIN_ATTEMPTS = 5
+LOGIN_WINDOW_SECONDS = 60
+
+
+def _prune_revoked(now: int) -> None:
+    expired = [jti for jti, exp in _REVOKED_JTIS.items() if exp < now]
+    for jti in expired:
+        _REVOKED_JTIS.pop(jti, None)
+
+
+def create_access_token(payload: dict, expires_in_seconds: Optional[int] = None) -> str:
+    """Create a signed JWT token with standard security claims."""
+    ttl = expires_in_seconds if expires_in_seconds is not None else settings.SESSION_TTL_SECONDS
     now = int(time.time())
     token_payload = {
         **payload,
+        "iss": JWT_ISSUER,
+        "aud": JWT_AUDIENCE,
+        "jti": str(uuid.uuid4()),
         "iat": now,
-        "exp": now + expires_in_seconds
+        "exp": now + ttl,
     }
-    
-    header_b64 = _b64url_encode(json.dumps(header, separators=(',', ':')).encode('utf-8'))
-    payload_b64 = _b64url_encode(json.dumps(token_payload, separators=(',', ':')).encode('utf-8'))
-    
-    signing_input = f"{header_b64}.{payload_b64}".encode('utf-8')
-    signature = hmac.new(settings.SECRET_KEY.encode('utf-8'), signing_input, hashlib.sha256).digest()
-    signature_b64 = _b64url_encode(signature)
-    
-    return f"{header_b64}.{payload_b64}.{signature_b64}"
+    return jwt.encode(token_payload, settings.SECRET_KEY, algorithm=JWT_ALGORITHM)
+
 
 def verify_token(token: str) -> Optional[dict]:
-    """Verify signature and expiration of JWT token."""
+    """Verify JWT signature, expiration, issuer, audience, and revocation status."""
     try:
-        parts = token.split('.')
-        if len(parts) != 3:
-            return None
-        header_b64, payload_b64, signature_b64 = parts
-        
-        signing_input = f"{header_b64}.{payload_b64}".encode('utf-8')
-        expected_sig = hmac.new(settings.SECRET_KEY.encode('utf-8'), signing_input, hashlib.sha256).digest()
-        actual_sig = _b64url_decode(signature_b64)
-        
-        if not hmac.compare_digest(expected_sig, actual_sig):
-            return None
-            
-        payload = json.loads(_b64url_decode(payload_b64).decode('utf-8'))
-        if payload.get("exp", 0) < int(time.time()):
-            return None
-            
+        payload = jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[JWT_ALGORITHM],
+            issuer=JWT_ISSUER,
+            audience=JWT_AUDIENCE,
+            options={"require": ["exp", "iat", "iss", "aud", "jti", "sub"]},
+        )
+        jti = payload.get("jti")
+        now = int(time.time())
+        with _LOCK:
+            _prune_revoked(now)
+            if jti in _REVOKED_JTIS:
+                return None
         return payload
-    except Exception:
+    except jwt.PyJWTError:
         return None
 
-def verify_password(provided_password: str) -> bool:
-    """Verify provided password against configured WEB_PASSWORD."""
-    if not settings.WEB_PASSWORD:
+
+def revoke_token(token: str) -> bool:
+    """Revoke an active JWT token until its expiration."""
+    payload = verify_token(token)
+    if not payload:
+        return False
+    jti = payload.get("jti")
+    exp = int(payload.get("exp", int(time.time())))
+    if jti:
+        with _LOCK:
+            _REVOKED_JTIS[jti] = exp
         return True
+    return False
+
+
+def verify_password(provided_password: str) -> bool:
+    """Verify provided password against configured WEB_PASSWORD using constant-time comparison."""
+    if not settings.WEB_PASSWORD or not provided_password:
+        return False
     return hmac.compare_digest(provided_password, settings.WEB_PASSWORD)
+
+
+def check_login_rate_limit(client_ip: str) -> None:
+    """Enforce per-IP brute-force protection on login attempts."""
+    now = time.time()
+    cutoff = now - LOGIN_WINDOW_SECONDS
+    with _LOCK:
+        attempts = [t for t in _FAILED_LOGINS.get(client_ip, []) if t > cutoff]
+        _FAILED_LOGINS[client_ip] = attempts
+        if len(attempts) >= MAX_LOGIN_ATTEMPTS:
+            retry_after = max(1, int(LOGIN_WINDOW_SECONDS - (now - attempts[0])))
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed login attempts. Try again later.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+
+def record_failed_login(client_ip: str) -> None:
+    now = time.time()
+    cutoff = now - LOGIN_WINDOW_SECONDS
+    with _LOCK:
+        attempts = [t for t in _FAILED_LOGINS.get(client_ip, []) if t > cutoff]
+        attempts.append(now)
+        _FAILED_LOGINS[client_ip] = attempts
+
+
+def clear_failed_logins(client_ip: str) -> None:
+    with _LOCK:
+        _FAILED_LOGINS.pop(client_ip, None)
+
+
+def extract_bearer_token(
+    request: Request,
+    credentials: Optional[HTTPAuthorizationCredentials] = None,
+) -> Optional[str]:
+    """Extract Bearer token from Authorization header only (never from URL query params)."""
+    if credentials and credentials.credentials:
+        return credentials.credentials
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.startswith("Bearer "):
+        return auth_header[7:].strip()
+    return None
+
 
 async def get_current_token(
     request: Request,
-    credentials: Optional[HTTPAuthorizationCredentials] = Security(security)
+    credentials: Optional[HTTPAuthorizationCredentials] = Security(security),
 ) -> Optional[dict]:
-    """Extract and verify token from Authorization header or Query param."""
-    token = None
-    if credentials and credentials.credentials:
-        token = credentials.credentials
-    elif "access_token" in request.query_params:
-        token = request.query_params["access_token"]
-    elif "authorization" in request.headers:
-        auth_header = request.headers["authorization"]
-        if auth_header.startswith("Bearer "):
-            token = auth_header[7:]
-
+    """Extract and verify JWT from Authorization header."""
+    token = extract_bearer_token(request, credentials)
     if not token:
         return None
     return verify_token(token)
 
+
 async def require_auth(
     request: Request,
-    credentials: Optional[HTTPAuthorizationCredentials] = Security(security)
+    credentials: Optional[HTTPAuthorizationCredentials] = Security(security),
 ) -> dict:
-    """Dependency enforcing valid authentication."""
-    # If no WEB_PASSWORD is set, allow access
-    if not settings.WEB_PASSWORD:
-        return {"user": settings.OWNER_NAME, "authenticated": False}
-        
+    """Dependency enforcing valid authentication on protected endpoints."""
+    if not settings.WEB_PASSWORD or not settings.SECRET_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Server authentication is not properly configured.",
+        )
+
     payload = await get_current_token(request, credentials)
     if not payload:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired access token",
+            detail="Invalid, expired, or revoked access token",
             headers={"WWW-Authenticate": "Bearer"},
         )
     return payload
