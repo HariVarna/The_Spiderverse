@@ -62,10 +62,19 @@ ARACHNOS/
 ## 4. Key Architectural Improvements
 
 1. **LLM Tool Calling Replacing Regex Guessing:**
-   Instead of brittle regexes in `_detect_action()`, `services/tools.py` exposes JSON tool schemas (`search_web`, `search_files`, `read_file`, `open_app`, `add_reminder`, `search_notion`, `analyze_screen`) to Groq's `tools` API, with an explicit allowlist and safe argument validation.
+   Instead of brittle regexes in `_detect_action()`, `core/tools.py` exposes JSON tool schemas (`search_web`, `search_files`, `read_file`, `list_folder`, `open_app`, `open_url`, `media_control`, `set_volume`, `add_reminder`, `list_reminders`, `search_notion`, `get_notion_page`, `type_text`) to Groq's `tools` API, with Pydantic argument validation, permission levels (`SAFE_READ`, `SENSITIVE_ACTION`, `DESTRUCTIVE`), explicit confirmation enforcement, and duplicate-execution prevention.
 2. **DB-Backed Session History:**
-   On startup (and per `session_id` such as `"web"` vs `"telegram"`), recent turns are loaded from `conversations` in `memory.db`/Postgres so context survives restarts and channels don't cross-contaminate.
-3. **Async I/O End-to-End:**
-   All outbound HTTP calls (`Groq`, `Tavily`, `Notion`, `Telegram`) use `httpx.AsyncClient` or `run_in_executor` cleanly without blocking FastAPI's event loop.
-4. **Dependency Hygiene:**
-   Split `requirements.txt` (core server + LLM + DB) and `requirements-desktop.txt` (`Pillow`, `mss`, `pyautogui`, `SpeechRecognition`, `pyaudio`) so headless Docker/Render builds stay lean while local desktop installs get everything needed. Remove unused `groq` package or standardize on `httpx`.
+   In `core/sessions.py`, conversation turns are isolated by `session_id` and `owner`, persisted to `conversations` and `sessions` tables, and restored from DB on startup/cache miss.
+3. **LLM Provider Abstraction:**
+   `core/llm.py` implements `LLMProvider` (`OpenAICompatibleProvider`, `GroqProvider`, `LLMProviderManager`) with centralized timeouts, exponential-backoff retries on retryable status codes, normalized `LLMProviderError`, and explicit provider selection (never silently switching providers).
+4. **Memory Engine V2:**
+   `core/memory.py` implements idempotent versioned `schema_migrations` (v1–v2), SQLite WAL mode, structured categories (`identity`, `preference`, `fact`, `project`, `goal`, `technical`, `episodic`, `session`, `general`), IDF-weighted keyword + recency + importance scoring, optional `SemanticScorer` hook, duplicate detection, full CRUD (`/api/memory/search`, `PUT/DELETE /api/memory/fact/{id}`, `/api/memory/categories`), and retention pruning.
+5. **Observable Orchestration & Task Cancellation:**
+   `core/orchestrator.py` implements `ContextManager`, `AgentOrchestrator` (`run_turn` / `stream_turn`), and `TaskManager` with progress tracking and `POST /api/tasks/{id}/cancel`.
+
+---
+
+## 5. Phase 2 Verification
+
+- **Test Command:** `.\.venv\Scripts\python.exe -m pytest -v tests/test_security.py tests/test_intelligence_v2.py`
+- **Result:** **43 passed** (37 Phase 1 security tests + 6 Phase 2 intelligence/memory/session/tool/task tests).

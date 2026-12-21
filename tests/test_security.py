@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 import main
 from core import auth
 from core.config import Settings, settings
-from core.agent import _detect_action
+from core.tools import tool_executor
 from modules import files, apps, automation
 
 
@@ -181,8 +181,10 @@ def test_screen_capture_requires_auth_and_consent(client):
 
 # 8. Dangerous automation requests
 def test_dangerous_automation_requires_confirmation_and_escapes():
-    tok_res = _detect_action("type rm -rf /")
-    assert tok_res is not None and "CONFIRMATION REQUIRED" in tok_res
+    import asyncio
+    res = asyncio.run(tool_executor.execute("type_text", {"text": "rm -rf /"}, confirmed=False, deduplicate=False))
+    assert res.status == "confirmation_required"
+    assert "CONFIRMATION REQUIRED" in res.output
 
     escaped = automation._escape_sendkeys("100% + ^(test) ~ [a]{b}")
     assert escaped == "100{%} {+} {^}{(}test{)} {~} {[}a{]}{{}" + "b{}}"
