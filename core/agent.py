@@ -176,6 +176,39 @@ async def check_auth(auth_user=Depends(require_auth)):
 
 
 # ── Status ─────────────────────────────────────────────────────────────────────
+@agent_router.get("/integrations/status")
+async def integrations_status(auth_user=Depends(require_auth)):
+    """Return non-secret configuration and readiness status for all integrations."""
+    from core.voice import PIPER_MODEL
+    from modules.wake import get_wake_status
+    wake_st = get_wake_status()
+    return {
+        "groq": {
+            "configured": bool(settings.GROQ_API_KEY),
+            "provider": "groq",
+            "model": settings.MODEL,
+            "vision_model": settings.VISION_MODEL,
+        },
+        "elevenlabs": {
+            "configured": bool(settings.ELEVENLABS_API_KEY),
+            "provider": settings.VOICE_PROVIDER,
+            "piper_fallback": PIPER_MODEL.exists(),
+        },
+        "tavily": {
+            "configured": bool(settings.TAVILY_API_KEY),
+        },
+        "telegram": {
+            "configured": bool(settings.TELEGRAM_BOT_TOKEN and settings.TELEGRAM_USER_ID),
+            "bot_token_set": bool(settings.TELEGRAM_BOT_TOKEN),
+            "user_id_set": bool(settings.TELEGRAM_USER_ID),
+        },
+        "notion": {
+            "configured": bool(settings.NOTION_TOKEN),
+        },
+        "wake": wake_st,
+    }
+
+
 @agent_router.get("/status", response_model=StatusResponse)
 async def get_status(session_id: str = "default", auth_user=Depends(require_auth)):
     owner = auth_user.get("sub", settings.OWNER_NAME)

@@ -1,7 +1,9 @@
-const CACHE_NAME = 'spidey-cache-v2';
+const CACHE_NAME = 'spidey-cache-v3';
 const ASSETS = [
   '/',
   '/static/index.html',
+  '/static/style.css',
+  '/static/api.js',
   '/static/app.js'
 ];
 

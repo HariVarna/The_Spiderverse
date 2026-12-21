@@ -3,228 +3,209 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>SPIDEY — Terminal Node</title>
+<title>ARACHNOS / SPIDEY — OS Dashboard</title>
 <link rel="manifest" href="/static/manifest.json">
-<meta name="theme-color" content="#050508">
+<meta name="theme-color" content="#0b0c10">
 
-<!-- CDNs for Code, Markdown & HTML Sanitization -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/atom-one-dark.min.css">
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
-
-<!-- Custom Stylesheet -->
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 
 <div class="layout">
-  
-  <!-- Topbar -->
   <header class="topbar">
     <button class="mobile-menu-btn" onclick="toggleSidebar()">[MENU]</button>
-    <div class="tb-title">[SPIDEY]</div>
-    <div class="tb-badge">v5.0 TERMINAL</div>
+    <div class="tb-brand">
+      <span class="brand-dot"></span>
+      <span>ARACHNOS // SPIDEY</span>
+    </div>
+    <span class="tb-badge" id="tb-session-badge">session: default</span>
 
     <div class="tb-right">
-      <button class="voice-btn screen-present-btn" id="present-btn" onclick="toggleScreenPresent()">[PRESENT SCREEN]</button>
-      <div class="voice-visualizer" id="voice-vis">
-        <div class="v-bar"></div><div class="v-bar"></div><div class="v-bar"></div><div class="v-bar"></div>
-      </div>
-      <button class="voice-btn" id="voice-btn" onclick="toggleVoice()">[VOICE: ON]</button>
+      <button class="btn-sm" id="present-btn" onclick="toggleScreenPresent()">[PRESENT SCREEN]</button>
+      <button class="btn-sm" id="voice-stop-btn" onclick="stopVoicePlayback()">[STOP VOICE]</button>
+      <button class="btn-sm" id="voice-btn" onclick="toggleVoice()">[VOICE: ON]</button>
     </div>
   </header>
 
-  <!-- Sidebar -->
   <aside class="sidebar" id="sidebar">
     <div class="sb-sec">
-      <div class="sb-lbl">COMMAND HUB</div>
-      <div class="sb-item active" onclick="sw('chat', this)"><span>[1] TERMINAL</span><span class="sb-key">Ctrl+1</span></div>
-      <div class="sb-item" onclick="sw('memory', this)"><span>[2] MEMORY</span><span class="sb-key">Ctrl+2</span></div>
-      <div class="sb-item" onclick="sw('modules', this)"><span>[3] MODULES</span><span class="sb-key">Ctrl+3</span></div>
-      <div class="sb-item" onclick="sw('tasks', this)"><span>[4] TASKS</span><span class="sb-key">Ctrl+4</span></div>
-      <div class="sb-item" onclick="sw('settings', this)"><span>[5] SETTINGS</span><span class="sb-key">Ctrl+5</span></div>
-    </div>
-    
-    <div class="sb-div"></div>
-    
-    <div class="sb-sec">
-      <div class="sb-lbl">SYSTEM STATUS</div>
-      <div class="sb-item" style="cursor:default"><span>Node</span><span class="sb-val">Online</span></div>
-      <div class="sb-item" style="cursor:default"><span>Memories</span><span class="sb-val" id="sb-mem">--</span></div>
-      <div class="sb-item" style="cursor:default"><span>Queue</span><span class="sb-val" id="sb-queue">0</span></div>
-      <div class="sb-item" style="cursor:default"><span>Model</span><span class="sb-val" id="sb-model">Llama-3.3</span></div>
+      <div class="sb-lbl">WORKSPACES</div>
+      <div class="sb-item active" onclick="sw('overview', this)"><span>[1] OVERVIEW</span><span class="sb-key">Ctrl+1</span></div>
+      <div class="sb-item" onclick="sw('chat', this)"><span>[2] TERMINAL</span><span class="sb-key">Ctrl+2</span></div>
+      <div class="sb-item" onclick="sw('memory', this)"><span>[3] MEMORY</span><span class="sb-key">Ctrl+3</span></div>
+      <div class="sb-item" onclick="sw('automation', this)"><span>[4] AUTOMATION</span><span class="sb-key">Ctrl+4</span></div>
+      <div class="sb-item" onclick="sw('tasks', this)"><span>[5] TASKS</span><span class="sb-key">Ctrl+5</span></div>
+      <div class="sb-item" onclick="sw('integrations', this)"><span>[6] INTEGRATIONS</span><span class="sb-key">Ctrl+6</span></div>
+      <div class="sb-item" onclick="sw('settings', this)"><span>[7] SETTINGS</span><span class="sb-key">Ctrl+7</span></div>
     </div>
 
-    <div style="margin-top:auto;padding:14px;display:flex;flex-direction:column;gap:8px;">
-      <button class="btn-sm" style="width:100%" onclick="clearSession()">[CLEAR SESSION]</button>
-      <button class="btn-sm" style="width:100%;border-color:var(--red);color:var(--red-glow);" onclick="doLogout()">[LOGOUT]</button>
+    <div class="sb-div"></div>
+
+    <div class="sb-sec">
+      <div class="sb-lbl">LIVE TELEMETRY</div>
+      <div class="sb-stat"><span>Status</span><span class="sb-val" id="sb-status">--</span></div>
+      <div class="sb-stat"><span>Memories</span><span class="sb-val" id="sb-mem">--</span></div>
+      <div class="sb-stat"><span>Active Tasks</span><span class="sb-val" id="sb-queue">0</span></div>
+      <div class="sb-stat"><span>Voice</span><span class="sb-val" id="sb-voice">--</span></div>
+    </div>
+
+    <div class="sb-footer">
+      <button class="btn-sm" onclick="clearSession()">[CLEAR SESSION]</button>
+      <button class="btn-sm btn-danger" onclick="doLogout()">[LOGOUT]</button>
     </div>
   </aside>
 
-  <!-- Main View Area -->
   <main class="main">
-    
-    <!-- TERMINAL CHAT PANEL -->
-    <div class="panel active" id="panel-chat">
-      <div class="chat-log" id="chat-log">
-        <div class="msg">
-          <div class="msg-hdr">
-            <span class="who sp">[SPIDEY]</span>
-            <span class="ts">00:00:00</span>
-          </div>
-          <div class="msg-body sp">
-            Spidey online. All systems go, boss. Type a command or ask me anything.
-          </div>
-        </div>
+    <!-- OVERVIEW -->
+    <div class="panel active" id="panel-overview">
+      <div class="panel-hdr">
+        <div class="panel-title">SYSTEM OVERVIEW</div>
+        <button class="btn-sm" onclick="loadOverview()" style="margin-left:auto">[REFRESH]</button>
       </div>
-
-      <div class="typing" id="typing">
-        <span></span><span></span><span></span> SPIDEY is thinking...
+      <div class="panel-body" id="overview-body">
+        <div class="empty-state">Loading live telemetry...</div>
       </div>
+    </div>
 
+    <!-- TERMINAL CHAT -->
+    <div class="panel" id="panel-chat">
+      <div class="session-bar">
+        <span class="sb-key">SESSION:</span>
+        <select id="session-select" class="select" style="width:auto;min-width:160px;" onchange="switchSession(this.value)">
+          <option value="default">default</option>
+        </select>
+        <button class="btn-sm" onclick="createNewSession()">[+ NEW]</button>
+        <button class="btn-sm btn-danger" onclick="deleteCurrentSession()">[DELETE]</button>
+        <button class="btn-sm" onclick="loadChatHistory()" style="margin-left:auto">[RELOAD HISTORY]</button>
+      </div>
+      <div class="chat-log" id="chat-log"></div>
+      <div class="typing" id="typing">SPIDEY is processing...</div>
       <div class="input-zone">
         <span class="prompt-sym">&gt;</span>
-        <input type="text" id="cmd-input" class="cmd-input" placeholder="Type a message or command..." autocomplete="off">
-        <button class="mic-btn" id="mic-btn" onclick="toggleMic()">[MIC]</button>
-        <button class="exec-btn" onclick="send()">SEND</button>
+        <input type="text" id="cmd-input" class="cmd-input" placeholder="Ask Spidey anything or trigger a tool..." autocomplete="off">
+        <button class="btn-sm" id="mic-btn" onclick="toggleMic()">[MIC]</button>
+        <button class="btn btn-primary" onclick="send()">SEND</button>
       </div>
     </div>
 
-    <!-- MEMORY PANEL -->
+    <!-- MEMORY WORKSPACE -->
     <div class="panel" id="panel-memory">
       <div class="panel-hdr">
-        <div class="panel-title">PERSISTENT MEMORY STORAGE</div>
-        <button class="btn-sm" onclick="loadMemory()" style="margin-left:auto">[REFRESH]</button>
+        <div class="panel-title">MEMORY WORKSPACE</div>
+        <input type="text" id="mem-search-input" class="input" style="max-width:240px;" placeholder="Search memories..." onkeydown="if(event.key==='Enter')loadMemory()">
+        <select id="mem-cat-filter" class="select" style="max-width:160px;" onchange="loadMemory()">
+          <option value="">All categories</option>
+        </select>
+        <button class="btn-sm" onclick="loadMemory()">[SEARCH]</button>
+        <button class="btn-sm btn-primary" onclick="promptAddFact()" style="margin-left:auto">[+ ADD FACT]</button>
       </div>
       <div class="panel-body" id="memory-body">
-        <div class="mem-empty">Loading memory storage...</div>
+        <div class="empty-state">Loading memory storage...</div>
       </div>
     </div>
 
-    <!-- MODULES PANEL -->
-    <div class="panel" id="panel-modules">
+    <!-- AUTOMATION WORKSPACE -->
+    <div class="panel" id="panel-automation">
       <div class="panel-hdr">
-        <div class="panel-title">ACTIVE INTEGRATIONS & MODULES</div>
+        <div class="panel-title">AUTOMATION &amp; COMPUTER INTERACTION</div>
+        <button class="btn-sm" onclick="loadAutomation()" style="margin-left:auto">[REFRESH]</button>
       </div>
-      <div class="panel-body">
-        <div class="profile-grid">
-          <div class="profile-item" onclick="qcmd('search web for latest tech news')"><div class="profile-key">MODULE 01</div><div class="profile-val">Tavily Web Search</div></div>
-          <div class="profile-item" onclick="qcmd('list downloads')"><div class="profile-key">MODULE 02</div><div class="profile-val">Local File Manager</div></div>
-          <div class="profile-item" onclick="qcmd('say hello out loud')"><div class="profile-key">MODULE 03</div><div class="profile-val">ElevenLabs Voice</div></div>
-          <div class="profile-item" onclick="qcmd('show telegram status')"><div class="profile-key">MODULE 04</div><div class="profile-val">Telegram Bot Link</div></div>
-        </div>
+      <div class="panel-body" id="automation-body">
+        <div class="empty-state">Loading automation workspace...</div>
       </div>
     </div>
 
-    <!-- TASKS PANEL -->
+    <!-- TASKS WORKSPACE -->
     <div class="panel" id="panel-tasks">
       <div class="panel-hdr">
-        <div class="panel-title">BACKGROUND TASK QUEUE</div>
+        <div class="panel-title">TASK WORKSPACE</div>
+        <input type="text" id="new-task-input" class="input" style="max-width:340px;" placeholder="Describe a background task..." onkeydown="if(event.key==='Enter')createTaskFromUI()">
+        <button class="btn-sm btn-primary" onclick="createTaskFromUI()">[+ QUEUE TASK]</button>
         <button class="btn-sm" onclick="loadTasks()" style="margin-left:auto">[REFRESH]</button>
       </div>
       <div class="panel-body" id="task-list">
-        <div class="mem-empty">Task queue is clear.</div>
+        <div class="empty-state">Loading tasks...</div>
       </div>
     </div>
 
-    <!-- SETTINGS PANEL -->
+    <!-- INTEGRATIONS WORKSPACE -->
+    <div class="panel" id="panel-integrations">
+      <div class="panel-hdr">
+        <div class="panel-title">CONNECTED INTEGRATIONS</div>
+        <button class="btn-sm" onclick="loadIntegrations()" style="margin-left:auto">[REFRESH]</button>
+      </div>
+      <div class="panel-body" id="integrations-body">
+        <div class="empty-state">Loading integration statuses...</div>
+      </div>
+    </div>
+
+    <!-- SETTINGS WORKSPACE -->
     <div class="panel" id="panel-settings">
       <div class="panel-hdr">
-        <div class="panel-title">SYSTEM SETTINGS & CREDENTIALS</div>
-        <button class="btn-sm" onclick="saveSettings()" style="margin-left:auto; background:var(--red); color:#fff; font-weight:bold;">[SAVE CHANGES]</button>
+        <div class="panel-title">SYSTEM SETTINGS &amp; CREDENTIALS</div>
+        <button class="btn-sm btn-primary" onclick="saveSettings()" style="margin-left:auto">[SAVE CHANGES]</button>
       </div>
       <div class="panel-body">
-        <div class="settings-grid">
-          
-          <div class="settings-card">
-            <div class="settings-title">IDENTITY & SECURITY</div>
-            <div class="form-group">
-              <label>OWNER NAME</label>
-              <input type="text" id="set-owner" class="set-input" placeholder="Owner Name...">
-            </div>
-            <div class="form-group">
-              <label>WEB AUTH PASSWORD</label>
-              <input type="password" id="set-web-pass" class="set-input" placeholder="Leave blank to disable auth...">
-            </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-label">IDENTITY &amp; SECURITY</div>
+            <div class="form-group"><label>OWNER NAME</label><input type="text" id="set-owner" class="input" placeholder="Owner Name..."></div>
+            <div class="form-group"><label>WEB AUTH PASSWORD</label><input type="password" id="set-web-pass" class="input" placeholder="Set new password..."></div>
           </div>
-
-          <div class="settings-card">
-            <div class="settings-title">API KEYS & SERVICES</div>
-            <div class="form-group">
-              <label>GROQ API KEY (LLM)</label>
-              <input type="password" id="set-groq" class="set-input" placeholder="gsk_...">
-            </div>
-            <div class="form-group">
-              <label>ELEVENLABS API KEY (VOICE)</label>
-              <input type="password" id="set-eleven" class="set-input" placeholder="Voice key...">
-            </div>
-            <div class="form-group">
-              <label>TAVILY API KEY (WEB SEARCH)</label>
-              <input type="password" id="set-tavily" class="set-input" placeholder="tvly-...">
-            </div>
+          <div class="card">
+            <div class="card-label">API KEYS &amp; SERVICES</div>
+            <div class="form-group"><label>GROQ API KEY (LLM)</label><input type="password" id="set-groq" class="input" placeholder="gsk_..."></div>
+            <div class="form-group"><label>ELEVENLABS API KEY (VOICE)</label><input type="password" id="set-eleven" class="input" placeholder="Voice key..."></div>
+            <div class="form-group"><label>TAVILY API KEY (SEARCH)</label><input type="password" id="set-tavily" class="input" placeholder="tvly-..."></div>
+            <div class="form-group"><label>NOTION TOKEN</label><input type="password" id="set-notion" class="input" placeholder="secret_..."></div>
           </div>
-
-          <div class="settings-card">
-            <div class="settings-title">TELEGRAM BOT INTEGRATION</div>
-            <div class="form-group">
-              <label>TELEGRAM BOT TOKEN</label>
-              <input type="password" id="set-tg-token" class="set-input" placeholder="bot123456:ABC...">
-            </div>
-            <div class="form-group">
-              <label>TELEGRAM USER ID</label>
-              <input type="text" id="set-tg-uid" class="set-input" placeholder="Telegram Numeric User ID...">
-            </div>
+          <div class="card">
+            <div class="card-label">TELEGRAM INTEGRATION</div>
+            <div class="form-group"><label>TELEGRAM BOT TOKEN</label><input type="password" id="set-tg-token" class="input" placeholder="bot123456:ABC..."></div>
+            <div class="form-group"><label>TELEGRAM USER ID</label><input type="text" id="set-tg-uid" class="input" placeholder="Numeric User ID..."></div>
           </div>
-
-          <div class="settings-card">
-            <div class="settings-title">DATABASE & STORAGE</div>
-            <div class="form-group">
-              <label>DATABASE URL (SUPABASE / POSTGRES / TURSO)</label>
-              <input type="text" id="set-db-url" class="set-input" placeholder="postgresql://... (leave blank for local SQLite)">
-            </div>
+          <div class="card">
+            <div class="card-label">DATABASE STORAGE</div>
+            <div class="form-group"><label>DATABASE URL (POSTGRES / SUPABASE)</label><input type="text" id="set-db-url" class="input" placeholder="postgresql://... (blank for SQLite)"></div>
           </div>
-
         </div>
-        <div id="set-status-msg" style="font-family:var(--mono); font-size:11px; color:var(--green); display:none; padding:8px 0;"></div>
+        <div id="set-status-msg" class="empty-state" style="display:none;"></div>
       </div>
     </div>
-
   </main>
 
-  <!-- Live Screen Presentation Box -->
   <div class="screen-present-box" id="screen-present-box">
     <div class="spb-hdr">
-      <span>🔴 PRESENTING SCREEN TO SPIDEY</span>
-      <button class="spb-close" onclick="toggleScreenPresent()">✕</button>
+      <span>SCREEN PRESENTATION ACTIVE</span>
+      <button class="act-btn" onclick="toggleScreenPresent()">[STOP]</button>
     </div>
-    <img id="screen-preview-img" class="spb-img" src="" alt="Screen Presentation Preview">
-    <div class="spb-ftr">LIVE STREAM ACTIVE — Spidey sees your desktop</div>
+    <img id="screen-preview-img" class="spb-img" alt="Screen Presentation Preview">
+    <div class="spb-ftr" id="spb-ftr">Live authorized stream</div>
   </div>
 
-  <!-- Statusbar -->
   <footer class="statusbar">
-    <div class="sb-s"><span>NODE:</span><span class="v g">SPIDEY-1</span></div>
-    <div class="sb-s"><span>MODEL:</span><span class="v" id="stat-model">Llama-3.3-70B</span></div>
-    <div class="sb-s"><span>STATUS:</span><span class="v g">ONLINE</span></div>
+    <div class="sb-s"><span>NODE:</span><span class="v g" id="stat-status">ONLINE</span></div>
+    <div class="sb-s"><span>MODEL:</span><span class="v" id="stat-model">--</span></div>
     <div class="sb-s"><span>QUEUE:</span><span class="v r" id="stat-queue">0</span></div>
     <div class="sb-s" style="margin-left:auto"><span>UPTIME:</span><span class="v" id="stat-uptime">--</span></div>
   </footer>
-
 </div>
 
-<!-- Login Overlay Modal -->
 <div class="login-modal-overlay" id="login-overlay">
   <div class="login-box">
-    <div class="login-title">[SPIDEY AUTH]</div>
-    <div style="font-size:10px;color:var(--mute);text-align:center">enter passcode to authenticate</div>
-    <input type="password" id="login-pass" class="login-input" placeholder="Passcode..." onkeydown="if(event.key==='Enter')doLogin()">
-    <div class="login-err" id="login-err">invalid passcode</div>
-    <button class="login-btn" onclick="doLogin()">AUTHENTICATE</button>
+    <div class="login-title">[ARACHNOS AUTH]</div>
+    <div style="font-size:12px;color:var(--muted);text-align:center">Enter password to unlock Spidey OS</div>
+    <input type="password" id="login-pass" class="input" placeholder="Passcode..." onkeydown="if(event.key==='Enter')doLogin()">
+    <div class="login-err" id="login-err">Invalid passcode</div>
+    <button class="btn btn-primary" onclick="doLogin()">AUTHENTICATE</button>
   </div>
 </div>
 
-<!-- Custom Application Script -->
+<script src="/static/api.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
