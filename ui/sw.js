@@ -2,7 +2,7 @@ const CACHE_NAME = 'spidey-cache-v1';
 const ASSETS = [
   '/',
   '/static/index.html',
-  '/static/manifest.json'
+  '/static/app.js'
 ];
 
 self.addEventListener('install', (event) => {

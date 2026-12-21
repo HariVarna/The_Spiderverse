@@ -6,21 +6,18 @@ Uses Tavily API for real-time web search
 import urllib.request
 import urllib.error
 import json
-import os
-from dotenv import load_dotenv
+from core.config import settings
 
-load_dotenv()
-
-TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
 TAVILY_URL = "https://api.tavily.com/search"
 
 def search_web(query: str, max_results: int = 5) -> str:
     """Search the web and return a clean summary for Spidey to use."""
-    if not TAVILY_API_KEY:
+    api_key = settings.TAVILY_API_KEY
+    if not api_key:
         return "[SEARCH ERROR] TAVILY_API_KEY not set in .env"
     try:
         payload = json.dumps({
-            "api_key": TAVILY_API_KEY,
+            "api_key": api_key,
             "query": query,
             "search_depth": "basic",
             "max_results": max_results,

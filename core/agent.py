@@ -208,7 +208,7 @@ def _build_messages(user_msg, search_results=None, action_result=None):
 async def _do_search(message: str) -> str | None:
     if not should_search(message):
         return None
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
     return await loop.run_in_executor(None, search_web, message)
 
 @agent_router.post("/auth/login", response_model=LoginResponse)
@@ -260,9 +260,13 @@ async def chat(req: ChatRequest, auth_user = Depends(require_auth)):
             "messages": _build_messages(req.message, search_results, action_result),
             "max_tokens": settings.MAX_TOKENS
         })
-    d = r.json()
-    if "error" in d:
-        raise HTTPException(status_code=429, detail=d["error"]["message"])
+    try:
+        d = r.json()
+    except ValueError:
+        raise HTTPException(status_code=r.status_code, detail=r.text or "Invalid response from Groq API")
+    if r.status_code != 200 or "error" in d:
+        err_msg = d.get("error", {}).get("message") if isinstance(d.get("error"), dict) else d.get("error")
+        raise HTTPException(status_code=r.status_code if r.status_code != 200 else 429, detail=err_msg or "Groq API error")
     reply = d["choices"][0]["message"]["content"]
     conversation_history.append({"role": "assistant", "content": reply})
     save_conversation(req.message, reply)
@@ -289,6 +293,10 @@ async def _stream(user_msg, search_results=None, action_result=None) -> AsyncGen
                 "max_tokens": settings.MAX_TOKENS,
                 "stream": True
             }) as r:
+                if r.status_code != 200:
+                    err_body = (await r.aread()).decode("utf-8", errors="ignore")
+                    yield f"data: [ERROR] Groq API ({r.status_code}): {err_body[:200]}\n\n"
+                    return
                 async for line in r.aiter_lines():
                     if not line.startswith("data: "):
                         continue
@@ -431,7 +439,11 @@ async def _run_task(task):
                 "messages": _build_messages(task.description, search_results),
                 "max_tokens": settings.MAX_TOKENS
             })
-        task.result = r.json()["choices"][0]["message"]["content"]
+        d = r.json()
+        if r.status_code != 200 or "error" in d:
+            err_msg = d.get("error", {}).get("message") if isinstance(d.get("error"), dict) else str(d.get("error", r.text))
+            raise RuntimeError(err_msg)
+        task.result = d["choices"][0]["message"]["content"]
         task.status = "done"
         update_task_status(task.id, "done", task.result)
     except Exception as e:
@@ -491,7 +503,7 @@ async def get_settings(auth_user = Depends(require_auth)):
 @agent_router.post("/settings")
 async def update_settings(req: SettingsUpdateRequest, auth_user = Depends(require_auth)):
     updates = {}
-    data = req.dict(exclude_none=True)
+    data = req.model_dump(exclude_none=True)
     for k, v in data.items():
         if v is not None and v != "" and not v.startswith("***") and "..." not in v:
             updates[k] = v

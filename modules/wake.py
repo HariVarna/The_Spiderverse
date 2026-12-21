@@ -11,8 +11,10 @@ import json
 import sys
 import time
 
+from core.config import settings
+
 WAKE_PHRASES = ["hey spidey", "spidey", "hey spider", "spider"]
-SERVER_URL = "http://localhost:8747/api"
+SERVER_URL = f"http://localhost:{settings.PORT}/api"
 
 def _listen_loop(callback):
     """Continuously listen for wake word using vosk or whisper."""

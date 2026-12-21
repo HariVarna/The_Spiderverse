@@ -4,6 +4,7 @@ Whitelisted folder access — read, search, open files
 """
 
 import os
+import platform
 import subprocess
 import mimetypes
 from pathlib import Path
@@ -22,7 +23,13 @@ WHITELIST = [
 
 def _is_allowed(path: Path) -> bool:
     path = path.resolve()
-    return any(str(path).startswith(str(w)) for w in WHITELIST)
+    for w in WHITELIST:
+        try:
+            if path.is_relative_to(w.resolve()):
+                return True
+        except OSError:
+            continue
+    return False
 
 def search_files(query: str, folder: str = None) -> str:
     """Search for files by name across whitelisted folders."""
@@ -32,13 +39,21 @@ def search_files(query: str, folder: str = None) -> str:
     for folder_path in folders:
         if not folder_path.exists():
             continue
-        for f in folder_path.rglob("*"):
-            if query_lower in f.name.lower() and f.is_file():
-                size = f.stat().st_size
-                size_str = f"{size//1024}KB" if size > 1024 else f"{size}B"
-                results.append(f"• {f.name} ({size_str}) — {f.parent}")
-                if len(results) >= 10:
-                    break
+        try:
+            for f in folder_path.rglob("*"):
+                try:
+                    if query_lower in f.name.lower() and f.is_file():
+                        size = f.stat().st_size
+                        size_str = f"{size//1024}KB" if size > 1024 else f"{size}B"
+                        results.append(f"• {f.name} ({size_str}) — {f.parent}")
+                        if len(results) >= 10:
+                            break
+                except OSError:
+                    continue
+        except OSError:
+            continue
+        if len(results) >= 10:
+            break
     if not results:
         return f"No files found matching '{query}' in whitelisted folders."
     return f"Found {len(results)} file(s):\n" + "\n".join(results)

@@ -4,6 +4,14 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+def _safe_int(key: str, default: int) -> int:
+    """Parse an integer env var, returning default if unset or invalid."""
+    val = os.getenv(key, "").strip()
+    try:
+        return int(val)
+    except ValueError:
+        return default
+
 OWNER = os.getenv("OWNER_NAME", "Spider-Man")
 
 class Settings:
@@ -13,11 +21,11 @@ class Settings:
     ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
     TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
     TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-    TELEGRAM_USER_ID = int(os.getenv("TELEGRAM_USER_ID", "0"))
+    TELEGRAM_USER_ID = _safe_int("TELEGRAM_USER_ID", 0)
     MODEL = "llama-3.3-70b-versatile"
     MAX_TOKENS = 1024
     HOST = os.getenv("HOST", "0.0.0.0")
-    PORT = int(os.getenv("PORT", 8747))
+    PORT = _safe_int("PORT", 8747)
     DATABASE_URL = os.getenv("DATABASE_URL", "")
     WEB_PASSWORD = os.getenv("WEB_PASSWORD", "spidey123")
     SECRET_KEY = os.getenv("SECRET_KEY", "arachnos-super-secret-key-2026")

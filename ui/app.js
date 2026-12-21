@@ -125,12 +125,18 @@ function speakMsg(btn) {
   speakBrowser(text);
 }
 
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
 function addMsg(who, text) {
   const log = document.getElementById('chat-log');
   const div = document.createElement('div');
   div.className = 'msg';
   const isSp = who === 'SPIDEY';
-  const formatted = isSp ? renderFormattedText(text) : text;
+  const formatted = isSp ? renderFormattedText(text) : escapeHtml(text);
   
   div.innerHTML = `
     <div class="msg-hdr">
@@ -179,22 +185,31 @@ async function send(override) {
       body: JSON.stringify({message: msg, stream: true})
     });
     if (!res.ok) {
-      const e = await res.json();
-      bubble.textContent = `[ERROR] ${e.detail || 'Unauthorized'}`;
+      let errMsg = `HTTP ${res.status}`;
+      try {
+        const e = await res.json();
+        errMsg = e.detail || errMsg;
+      } catch(_) {}
+      bubble.textContent = `[ERROR] ${errMsg}`;
       document.getElementById('typing').classList.remove('show');
       return;
     }
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let full = '';
-    while (true) {
+    let buffer = '';
+    let streamDone = false;
+    while (!streamDone) {
       const {done, value} = await reader.read();
       if (done) break;
-      for (const line of decoder.decode(value).split('\n')) {
+      buffer += decoder.decode(value, {stream: true});
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) {
         if (!line.startsWith('data: ')) continue;
         const text = line.slice(6);
-        if (text.trim() === '[DONE]') break;
-        if (text.startsWith('[ERROR]')) { bubble.textContent = text; break; }
+        if (text.trim() === '[DONE]') { streamDone = true; break; }
+        if (text.startsWith('[ERROR]')) { bubble.textContent = text; streamDone = true; break; }
         full += text;
         bubble.innerHTML = renderFormattedText(full);
         document.getElementById('chat-log').scrollTop = document.getElementById('chat-log').scrollHeight;

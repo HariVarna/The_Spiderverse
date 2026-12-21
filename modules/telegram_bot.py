@@ -4,27 +4,24 @@ Talk to Spidey from your Android phones
 Only responds to your Telegram user ID — fully private & password authenticated
 """
 
-import os
 import json
 import time
 import threading
 import urllib.request
 import urllib.error
-from dotenv import load_dotenv
+from core.config import settings
 
-load_dotenv()
-
-TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-ALLOWED_ID = int(os.getenv("TELEGRAM_USER_ID", "0"))
+TOKEN = settings.TELEGRAM_BOT_TOKEN
+ALLOWED_ID = settings.TELEGRAM_USER_ID
 BASE_URL = f"https://api.telegram.org/bot{TOKEN}"
-SERVER_URL = "http://localhost:8747/api"
+SERVER_URL = f"http://localhost:{settings.PORT}/api"
 
 _AUTH_TOKEN = ""
 
 def _login_to_spidey(password: str = None) -> bool:
     """Authenticate with Spidey local server to obtain JWT token."""
     global _AUTH_TOKEN
-    web_pass = password or os.getenv("WEB_PASSWORD", "spidey123")
+    web_pass = password or settings.WEB_PASSWORD
     if not web_pass:
         return True
     try:
@@ -77,10 +74,10 @@ def _fetch_spidey(endpoint: str, method: str = "GET", payload: dict = None) -> t
     except Exception as e:
         return 500, {"error": str(e)}
 
-def _tg(method: str, data: dict = {}) -> dict:
+def _tg(method: str, data: dict | None = None) -> dict:
     """Call Telegram API."""
     try:
-        payload = json.dumps(data).encode()
+        payload = json.dumps(data or {}).encode()
         req = urllib.request.Request(
             f"{BASE_URL}/{method}",
             data=payload,

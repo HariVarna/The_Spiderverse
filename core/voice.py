@@ -5,6 +5,7 @@ Fallback: Piper TTS (offline)
 """
 
 import subprocess
+import sys
 import threading
 import re
 import os
@@ -15,14 +16,11 @@ import urllib.request
 import urllib.error
 import json
 from pathlib import Path
-from dotenv import load_dotenv
-
-load_dotenv()
+from core.config import settings
 
 IS_WINDOWS = platform.system() == "Windows"
 VOICE_DIR = Path(__file__).parent.parent / "data" / "voice"
 PIPER_MODEL = VOICE_DIR / "en_US-ryan-high.onnx"
-ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
 
 # Charlie — young, warm, slightly sarcastic. Closest free ElevenLabs voice to Peter Parker
 VOICE_ID = "IKne3meq5aSn9XLyUdCD"
@@ -40,7 +38,8 @@ def _clean(text: str) -> str:
 
 def _speak_elevenlabs(text: str) -> bool:
     """Speak using ElevenLabs API — emotional human voice."""
-    if not ELEVENLABS_API_KEY:
+    api_key = settings.ELEVENLABS_API_KEY
+    if not api_key:
         return False
     try:
         payload = json.dumps({
@@ -58,7 +57,7 @@ def _speak_elevenlabs(text: str) -> bool:
             f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE_ID}",
             data=payload,
             headers={
-                "xi-api-key": ELEVENLABS_API_KEY,
+                "xi-api-key": api_key,
                 "Content-Type": "application/json",
                 "Accept": "audio/mpeg"
             }
@@ -101,7 +100,7 @@ def _speak_piper(text: str) -> bool:
         wav_file = tmp_dir / "spidey_piper.wav"
         
         piper = subprocess.Popen(
-            ["python", "-m", "piper",
+            [sys.executable, "-m", "piper",
              "--model", str(PIPER_MODEL),
              "--output_file", str(wav_file),
              "--length-scale", "1.1",
