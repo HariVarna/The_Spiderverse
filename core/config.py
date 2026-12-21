@@ -22,7 +22,7 @@ class Settings:
     TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
     TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
     TELEGRAM_USER_ID = _safe_int("TELEGRAM_USER_ID", 0)
-    MODEL = "llama-3.3-70b-versatile"
+    MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     MAX_TOKENS = 1024
     HOST = os.getenv("HOST", "0.0.0.0")
     PORT = _safe_int("PORT", 8747)

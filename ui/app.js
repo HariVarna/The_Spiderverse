@@ -161,9 +161,20 @@ function speakBrowser(text) {
   window.speechSynthesis.cancel();
   const vis = document.getElementById('voice-vis');
   vis.classList.add('active');
-  const clean = text.replace(/[*#`_]/g, '');
+  const clean = text
+    .replace(/^(?:🔍\s*searching the web\.\.\.|⚡\s*executing action\.\.\.)\s*/gi, '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/[\u{1F000}-\u{1FFFF}\u2600-\u27BF\uFE0F]/gu, '')
+    .replace(/[*#`_]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) { vis.classList.remove('active'); return; }
   const u = new SpeechSynthesisUtterance(clean);
-  u.rate = 1.0;
+  const voices = window.speechSynthesis.getVoices();
+  const preferred = voices.find(v => /natural|neural|google us english|aria|guy|ryan/i.test(v.name));
+  if (preferred) u.voice = preferred;
+  u.rate = 1.02;
   u.pitch = 1.0;
   u.onend = () => vis.classList.remove('active');
   u.onerror = () => vis.classList.remove('active');
@@ -215,7 +226,6 @@ async function send(override) {
         document.getElementById('chat-log').scrollTop = document.getElementById('chat-log').scrollHeight;
       }
     }
-    if (full) speakBrowser(full);
   } catch(e) {
     bubble.textContent = '[ERROR] Cannot reach SPIDEY server.';
   }

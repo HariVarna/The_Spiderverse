@@ -26,12 +26,16 @@ PIPER_MODEL = VOICE_DIR / "en_US-ryan-high.onnx"
 VOICE_ID = "IKne3meq5aSn9XLyUdCD"
 
 def _clean(text: str) -> str:
-    text = re.sub(r'\*\*.*?\*\*', '', text)
-    text = re.sub(r'\*.*?\*', '', text)
-    text = re.sub(r'`.*?`', '', text)
-    text = re.sub(r'#+\s', '', text)
-    text = re.sub(r'\[.*?\]\(.*?\)', '', text)
+    text = re.sub(r'```[\s\S]*?```', ' ', text)
+    text = re.sub(r'`([^`]*)`', r'\1', text)
+    text = re.sub(r'\*\*(.*?)\*\*', r'\1', text)
+    text = re.sub(r'\*(.*?)\*', r'\1', text)
+    text = re.sub(r'#+\s*', '', text)
+    text = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
+    text = re.sub(r'https?://\S+', '', text)
     text = re.sub(r'---+', '', text)
+    # Strip emojis and pictographs so TTS never reads "magnifying glass", etc.
+    text = re.sub(r'[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f]', '', text)
     text = re.sub(r'\n+', '. ', text)
     text = re.sub(r'\s+', ' ', text)
     return text.strip()
@@ -44,11 +48,11 @@ def _speak_elevenlabs(text: str) -> bool:
     try:
         payload = json.dumps({
             "text": text,
-            "model_id": "eleven_turbo_v2",
+            "model_id": "eleven_multilingual_v2",
             "voice_settings": {
-                "stability": 0.4,         # lower = more expressive/emotional
-                "similarity_boost": 0.75, # how close to original voice
-                "style": 0.35,            # style exaggeration — adds personality
+                "stability": 0.35,         # lower = more expressive/human
+                "similarity_boost": 0.80,  # closer to natural voice
+                "style": 0.45,             # natural conversational warmth
                 "use_speaker_boost": True
             }
         }).encode()
@@ -70,9 +74,8 @@ def _speak_elevenlabs(text: str) -> bool:
         tmp_file.write_bytes(audio_data)
 
         if shutil.which("ffplay"):
-            subprocess.run(
-                ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", str(tmp_file)],
-                stderr=subprocess.DEVNULL
+            _play_audio_process(
+                ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", str(tmp_file)]
             )
             return True
 
@@ -88,7 +91,12 @@ def _speak_elevenlabs(text: str) -> bool:
                     return True
         return True
 
-    except Exception:
+    except urllib.error.HTTPError as e:
+        err = e.read().decode("utf-8", errors="ignore")
+        print(f"[VOICE] ElevenLabs HTTP {e.code}: {err[:200]}")
+        return False
+    except Exception as e:
+        print(f"[VOICE] ElevenLabs error: {e}")
         return False
 
 def _speak_piper(text: str) -> bool:
@@ -121,7 +129,12 @@ def _speak_piper(text: str) -> bool:
                 winsound.PlaySound(str(wav_file), winsound.SND_FILENAME | winsound.SND_ASYNC)
             return True
         return False
-    except Exception:
+    except urllib.error.HTTPError as e:
+        err = e.read().decode("utf-8", errors="ignore")
+        print(f"[VOICE] ElevenLabs HTTP {e.code}: {err[:200]}")
+        return False
+    except Exception as e:
+        print(f"[VOICE] ElevenLabs error: {e}")
         return False
 
 def _speak_espeak(text: str):
@@ -143,6 +156,18 @@ def _speak_espeak(text: str):
             pass
 
 VOICE_MUTED = False
+_SPEAK_LOCK = threading.Lock()
+_ACTIVE_PLAYER = None
+
+def _play_audio_process(cmd: list):
+    global _ACTIVE_PLAYER
+    if _ACTIVE_PLAYER and _ACTIVE_PLAYER.poll() is None:
+        try:
+            _ACTIVE_PLAYER.terminate()
+        except Exception:
+            pass
+    _ACTIVE_PLAYER = subprocess.Popen(cmd, stderr=subprocess.DEVNULL)
+    _ACTIVE_PLAYER.wait()
 
 def speak(text: str):
     if VOICE_MUTED:
@@ -154,9 +179,10 @@ def speak(text: str):
         clean = clean[:400] + "."
 
     def _run():
-        if not _speak_elevenlabs(clean):
-            if not _speak_piper(clean):
-                _speak_espeak(clean)
+        with _SPEAK_LOCK:
+            if not _speak_elevenlabs(clean):
+                if not _speak_piper(clean):
+                    _speak_espeak(clean)
 
     threading.Thread(target=_run, daemon=True).start()
 

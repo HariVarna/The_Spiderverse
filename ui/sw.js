@@ -1,4 +1,4 @@
-const CACHE_NAME = 'spidey-cache-v1';
+const CACHE_NAME = 'spidey-cache-v2';
 const ASSETS = [
   '/',
   '/static/index.html',
@@ -24,12 +24,16 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Only cache GET requests for static assets, let API calls pass through
+  // Network-first for static assets so updates take effect immediately; let API calls pass through
   if (event.request.method === 'GET' && !event.request.url.includes('/api/')) {
     event.respondWith(
-      caches.match(event.request).then((cached) => {
-        return cached || fetch(event.request);
-      })
+      fetch(event.request)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          return res;
+        })
+        .catch(() => caches.match(event.request))
     );
   }
 });
