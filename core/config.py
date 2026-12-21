@@ -55,6 +55,8 @@ class Settings:
     TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     TELEGRAM_USER_ID = _safe_int("TELEGRAM_USER_ID", 0)
     MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+    VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "llama-3.2-11b-vision-preview")
+    VOICE_PROVIDER = os.getenv("VOICE_PROVIDER", "auto").strip().lower()
     MAX_TOKENS = 1024
 
     PORT = _safe_int("PORT", 8747)

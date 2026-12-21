@@ -157,8 +157,11 @@ def test_path_traversal_and_url_validation():
 
 
 # 7. Unauthorized / unconsented screen capture
-def test_screen_capture_requires_auth_and_consent(client):
+def test_screen_capture_requires_auth_and_consent(client, monkeypatch):
     assert client.get("/api/vision/screenshot").status_code == 401
+
+    import modules.vision as vision_mod
+    monkeypatch.setattr(vision_mod, "capture_screen_bytes", lambda **kwargs: b"\xff\xd8\xff\xd9")
 
     tok = _login(client)
     headers = {"Authorization": f"Bearer {tok}"}

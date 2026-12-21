@@ -37,7 +37,7 @@ from core.memory import (
 from core.orchestrator import orchestrator, task_manager
 from core.sessions import session_manager
 from core.tools import tool_executor, tool_registry
-from core.voice import speak
+from core.voice import get_voice_status, set_muted, speak, stop_speaking
 from modules.apps import get_available_apps, open_app
 from modules.files import list_folder, search_files
 from modules.notion_api import list_databases, search_notion
@@ -46,6 +46,7 @@ agent_router = APIRouter()
 _start_time = datetime.now()
 wake_last_trigger = None
 _screen_consent_active = False
+_screen_consent_cfg: dict = {"mode": "full", "monitor": 1, "region": None}
 
 
 # ── Models ─────────────────────────────────────────────────────────────────────
@@ -121,6 +122,16 @@ class LoginResponse(BaseModel):
 
 class VisionConsentRequest(BaseModel):
     active: bool
+    mode: str = "full"  # "full" | "region"
+    monitor: int = 1
+    region: Optional[dict] = None
+
+
+class AutomationExecuteRequest(BaseModel):
+    action: str
+    params: dict = {}
+    confirm: bool = False
+    timeout: float = 5.0
 
 
 class ToolExecuteRequest(BaseModel):
@@ -336,29 +347,85 @@ async def api_notion_databases(auth_user=Depends(require_auth)):
 # ── Vision & Automation ────────────────────────────────────────────────────────
 @agent_router.post("/vision/consent")
 async def api_vision_consent(req: VisionConsentRequest, auth_user=Depends(require_auth)):
-    global _screen_consent_active
+    global _screen_consent_active, _screen_consent_cfg
     _screen_consent_active = bool(req.active)
-    return {"screen_consent": _screen_consent_active}
+    if _screen_consent_active:
+        _screen_consent_cfg = {
+            "mode": req.mode,
+            "monitor": req.monitor,
+            "region": req.region if req.mode == "region" else None,
+        }
+    else:
+        _screen_consent_cfg = {"mode": "full", "monitor": 1, "region": None}
+    return {"screen_consent": _screen_consent_active, "config": _screen_consent_cfg}
+
+
+@agent_router.get("/vision/monitors")
+async def api_vision_monitors(auth_user=Depends(require_auth)):
+    from modules.vision import list_monitors
+    return {"monitors": list_monitors()}
 
 
 @agent_router.get("/vision/screenshot")
 async def api_screenshot_vision(auth_user=Depends(require_auth)):
     if not _screen_consent_active:
         raise HTTPException(status_code=403, detail="Screen presentation is not active. Explicit consent required.")
-    from modules.vision import capture_screen_bytes
-    return Response(content=capture_screen_bytes(), media_type="image/jpeg")
+    from modules.vision import ScreenCaptureError, capture_screen_bytes
+    try:
+        img_bytes = capture_screen_bytes(
+            monitor=_screen_consent_cfg.get("monitor", 1),
+            region=_screen_consent_cfg.get("region"),
+        )
+        return Response(content=img_bytes, media_type="image/jpeg")
+    except ScreenCaptureError as e:
+        raise HTTPException(status_code=503, detail=str(e))
 
 
 @agent_router.post("/vision/analyze")
 async def api_analyze_vision(
     prompt: str = "Describe what is on screen",
     consent: bool = False,
+    monitor: int = 1,
     auth_user=Depends(require_auth),
 ):
     if not _screen_consent_active and not consent:
         raise HTTPException(status_code=403, detail="Screen capture consent required.")
     from modules.vision import analyze_screen
-    return {"analysis": analyze_screen(prompt)}
+    return {"analysis": analyze_screen(prompt, monitor=monitor, region=_screen_consent_cfg.get("region"))}
+
+
+@agent_router.get("/automation/capabilities")
+async def api_automation_capabilities(auth_user=Depends(require_auth)):
+    from modules.automation import interaction_service
+    return interaction_service.detect_capabilities()
+
+
+@agent_router.post("/automation/execute")
+async def api_automation_execute(req: AutomationExecuteRequest, auth_user=Depends(require_auth)):
+    from modules.automation import interaction_service
+    res = interaction_service.execute(req.action, req.params, confirmed=req.confirm, timeout=req.timeout)
+    if res.requires_confirmation:
+        raise HTTPException(status_code=403, detail=res.message)
+    return {
+        "ok": res.ok,
+        "action": res.action,
+        "level": res.level.value,
+        "message": res.message,
+        "data": res.data,
+    }
+
+
+@agent_router.get("/automation/log")
+async def api_automation_log(auth_user=Depends(require_auth)):
+    from modules.automation import interaction_service
+    return {"log": interaction_service.get_execution_log()}
+
+
+@agent_router.post("/automation/cancel")
+async def api_automation_cancel(auth_user=Depends(require_auth)):
+    from modules.automation import interaction_service
+    interaction_service.cancel()
+    return {"status": "cancel_requested"}
 
 
 @agent_router.post("/automation/type")
@@ -396,7 +463,11 @@ async def wake_trigger(req: WakeTrigger, auth_user=Depends(require_auth)):
 
 @agent_router.get("/wake/status")
 async def wake_status(auth_user=Depends(require_auth)):
-    return {"listening": True, "last_trigger": wake_last_trigger}
+    from modules.wake import get_wake_status
+    st = get_wake_status()
+    if wake_last_trigger and not st.get("last_trigger"):
+        st["last_trigger"] = wake_last_trigger
+    return st
 
 
 # ── Memory Management V2 ───────────────────────────────────────────────────────
@@ -455,16 +526,25 @@ async def memory_stats(auth_user=Depends(require_auth)):
 # ── Voice ──────────────────────────────────────────────────────────────────────
 @agent_router.post("/voice/mute")
 async def mute(auth_user=Depends(require_auth)):
-    import core.voice as v
-    v.VOICE_MUTED = True
+    set_muted(True)
     return {"status": "muted"}
 
 
 @agent_router.post("/voice/unmute")
 async def unmute(auth_user=Depends(require_auth)):
-    import core.voice as v
-    v.VOICE_MUTED = False
+    set_muted(False)
     return {"status": "unmuted"}
+
+
+@agent_router.post("/voice/stop")
+async def voice_stop(auth_user=Depends(require_auth)):
+    stop_speaking()
+    return {"status": "stopped"}
+
+
+@agent_router.get("/voice/status")
+async def voice_status(auth_user=Depends(require_auth)):
+    return get_voice_status()
 
 
 # ── Tasks ──────────────────────────────────────────────────────────────────────
